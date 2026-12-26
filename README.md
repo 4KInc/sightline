@@ -9,10 +9,18 @@ Work in progress for the Build with AI - PICO Space Program (PICO Spatial SDK 6.
 - `core/`: plain Kotlin, no headset needed. A four-way stop, one car and one cyclist or
   pedestrian, the car's pillars and window line, and line-of-sight checks from the
   driver's eye. Run `./gradlew :core:test`.
-- `app/`: a PICO Stage app. The junction sits on a table in front of you; buttons put you
+- `app/`: a PICO Stage app. The junction model sits in front of you; buttons put you
   in the driver's seat or the cyclist's seat at life size. When the cyclist is hidden,
   a red outline shows where they are through the pillar. In the driver's seat your real
   head position is used as the driver's eyes, so leaning changes what you can see.
+
+## On your table
+
+- On launch the app asks for room-scan access (`com.picovr.permission.SPATIAL_DATA`), reads the planes from the system's room scan and puts the junction on a table or flat surface within 2.5 m, scaled to fit it and turned so the driver's approach faces you. With no surface in reach, or without the permission, it floats in front of you. "Find my table" searches again.
+- Pinch and drag the junction to move it. On a real surface it slides along the surface; floating, it moves freely.
+- Checked in the PICO Emulator's bedroom scene (57 scanned planes): its tables are smaller than 45 cm and 4 to 5 m away, so the app correctly falls back to floating there. Placement was checked once with a test build that allowed the bed as a surface: the model landed on the bed. It has not been tried on a real headset or a real table.
+- The emulator's scan reports some tabletops as facing down, so both horizontal orientations are accepted; height is measured from the scanned floor.
+- Debug builds can widen the search: `adb shell settings put global sightline_reach 8`.
 
 ## Honesty notes
 

@@ -39,6 +39,11 @@ import com.pico.spatial.ui.design.Slider
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.content.SpatialView
 import kotlinx.coroutines.isActive
+import androidx.compose.ui.input.pointer.pointerInput
+import com.pico.spatial.ui.foundation.gesture.TargetEntity
+import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
+
+private const val SPATIAL_DATA = "com.picovr.permission.SPATIAL_DATA"
 
 /** Where the user is watching from. */
 enum class ViewMode(val label: String) {
@@ -57,10 +62,9 @@ private data class SeatAnchor(val head: Vector3, val headYaw: Double, val lookOf
 private class SceneRefs {
     var anchor: Entity? = null
     var scene: JunctionScene? = null
+    var content: com.pico.spatial.core.container.SpatialViewContent? = null
 }
 
-private const val TABLE_SCALE = 0.015f
-private val TABLE_POS = Vector3(-0.15f, 1.2f, -1.25f)
 
 @Composable
 fun HomeStage() {
@@ -78,6 +82,10 @@ fun HomeStage() {
     var seat by remember { mutableStateOf<SeatAnchor?>(null) }
     var liveSees by remember { mutableDoubleStateOf(1.0) }
     val refs = remember { SceneRefs() }
+    var spot by remember { mutableStateOf(TableSpot.DEFAULT) }
+    var searching by remember { mutableStateOf(false) }
+    var searchTick by remember { mutableStateOf(0) }
+    var sceneReady by remember { mutableStateOf(false) }
 
     val hmd = remember { HMDTrackingProvider() }
     DisposableEffect(hmd) {
@@ -92,6 +100,35 @@ fun HomeStage() {
         val rot = anchor.convertRotationFrom(data.hmdPose.rotation, null)
         return pos to yawOf(rot)
     }
+
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { searchTick++ }
+    LaunchedEffect(searchTick) {
+        if (searchTick == 0) return@LaunchedEffect
+        fun granted() = androidx.core.content.ContextCompat.checkSelfPermission(ctx, SPATIAL_DATA) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted()) {
+            (ctx as? android.app.Activity)?.requestPermissions(arrayOf(SPATIAL_DATA), 7)
+            // The answer arrives in the activity; wait for it here, up to half a minute.
+            repeat(60) { if (!granted()) kotlinx.coroutines.delay(500) }
+        }
+        android.util.Log.i("SightlineTable", "SPATIAL_DATA granted=${granted()}")
+        if (!granted()) return@LaunchedEffect
+        searching = true
+        // Wait until the scene exists so positions can be converted into its frame.
+        while (refs.anchor == null) kotlinx.coroutines.delay(100)
+        val anchor = refs.anchor!!
+        val found = findTableSpot(
+            toLocal = { anchor.convertPositionFrom(it, null) },
+            head = { headInAnchor()?.first },
+            // Debug aid: adb shell settings put global sightline_reach 8 (the emulator's tables are far away).
+            reach = android.provider.Settings.Global.getString(ctx.contentResolver, "sightline_reach")
+                ?.toFloatOrNull()?.takeIf { com.heartlinmachado.sightline.BuildConfig.DEBUG } ?: REACH_M,
+        )
+        if (found != null) spot = found
+        searching = false
+    }
+    DisposableEffect(Unit) { onDispose { stopTableSearch() } }
 
     fun enter(m: ViewMode) {
         mode = m
@@ -138,12 +175,49 @@ fun HomeStage() {
                 }
                 val f = frameAt(r, t)
                 val scene = refs.scene ?: return@withFrameNanos
-                liveSees = applyView(scene, r.scenario, f, mode, seat) { headInAnchor() }
+                scene.grabPad.enabled = mode == ViewMode.TABLE
+                liveSees = applyView(scene, r.scenario, f, mode, seat, spot) { headInAnchor() }
             }
         }
     }
 
+    /** A drag step arrives in view units; convert it to metres in the scene. */
+    fun dragToScene(v: com.pico.spatial.ui.foundation.gesture.SpatialDragValue): Vector3? {
+        val c = refs.content ?: return null
+        val g = com.pico.spatial.core.ecs.ViewCoordinateSpace.Global
+        val d = v.dragAmount
+        val p1 = c.convertPosition(Vector3(d.x, d.y, d.z), g, c.localSpatialCoordinateSpace)
+        val p0 = c.convertPosition(Vector3(0f), g, c.localSpatialCoordinateSpace)
+        return Vector3(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z)
+    }
+    var dragStartPos by remember { mutableStateOf<Vector3?>(null) }
     SpatialView(
+        modifier = Modifier.pointerInput(sceneReady) {
+            val pad = refs.scene?.grabPad ?: return@pointerInput
+            detectSpatialDragGesture(
+                context = context,
+                targetedToEntity = TargetEntity.hit(pad),
+                onDragStart = { _, v ->
+                    android.util.Log.i("SightlineTable", "drag start kind=${v.interactionKind}")
+                    dragStartPos = spot.position
+                },
+                onDragEnd = {
+                    val from = dragStartPos
+                    android.util.Log.i("SightlineTable", "drag end from=$from to=${spot.position}")
+                    if (from != null && movedEnough(from, spot.position)) spot = spot.movedTo(spot.position)
+                    dragStartPos = null
+                },
+                onDragCancel = { dragStartPos = null },
+                onDrag = { v ->
+                    if (dragStartPos == null || mode != ViewMode.TABLE) return@detectSpatialDragGesture
+                    val d = dragToScene(v) ?: return@detectSpatialDragGesture
+                    // On a real surface the model slides along it; floating, it moves freely.
+                    val onSurface = spot.onSurface
+                    val p = spot.position
+                    spot = spot.copy(position = Vector3(p.x + d.x, if (onSurface) p.y else p.y + d.y, p.z + d.z))
+                },
+            )
+        },
         initial = { content, attachments ->
             val anchor = Entity()
             val scene = JunctionScene(scenario.cab, scenario.other)
@@ -151,6 +225,8 @@ fun HomeStage() {
             content.addEntity(anchor)
             refs.anchor = anchor
             refs.scene = scene
+            refs.content = content
+            sceneReady = true
             attachments.entity(id = "panel")?.apply {
                 components[TransformComponent::class.java]?.apply {
                     setPosition(Vector3(0.45f, 1.52f, -1.35f))
@@ -210,6 +286,9 @@ fun HomeStage() {
                     liveSees = liveSees,
                     kind = scenario.other,
                     summary = summary,
+                    spotSource = spot.source,
+                    searching = searching,
+                    onFindTable = { searchTick++ },
                     onMode = { enter(it) },
                     onPlay = {
                         if (replay != null && t >= replay.frames.last().t) t = 0.0
@@ -239,14 +318,15 @@ private fun applyView(
     f: Frame,
     mode: ViewMode,
     seat: SeatAnchor?,
+    spot: TableSpot,
     head: () -> Pair<Vector3, Double>?,
 ): Double {
     when (mode) {
         ViewMode.TABLE -> {
             scene.root.components[TransformComponent::class.java]?.apply {
-                setPosition(TABLE_POS)
-                setQuaternion(yawQuat(0.0))
-                setScaleVector(Vector3(TABLE_SCALE))
+                setPosition(spot.position)
+                setQuaternion(yawQuat(spot.yaw))
+                setScaleVector(Vector3(spot.scale))
             }
             scene.show(f, f.driverEye, f.driverSees)
             return f.driverSees
@@ -288,6 +368,9 @@ private fun ControlPanel(
     liveSees: Double,
     kind: RoadUserKind,
     summary: String?,
+    spotSource: TableSpot.Source,
+    searching: Boolean,
+    onFindTable: () -> Unit,
     onMode: (ViewMode) -> Unit,
     onPlay: () -> Unit,
     onRestart: () -> Unit,
@@ -297,6 +380,13 @@ private fun ControlPanel(
         modifier = Modifier.width(520.dp).background(PanelColor, RoundedCornerShape(28.dp)).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val placement = when {
+            searching -> "Looking for a table in your room…"
+            spotSource == TableSpot.Source.TABLE -> "On your table. Pinch and drag it to move it."
+            spotSource == TableSpot.Source.SURFACE -> "On a flat surface in your room. Pinch and drag it to move it."
+            spotSource == TableSpot.Source.MOVED -> "Moved. Pinch and drag it again any time."
+            else -> "No table found, so it's floating in front of you. Pinch and drag it to move it."
+        }
         val who = if (kind == RoadUserKind.PEDESTRIAN) "the person on foot" else "the cyclist"
         Text(summary ?: "Example: a cyclist from your left at a four-way stop", fontSize = 22.sp)
 
@@ -336,6 +426,10 @@ private fun ControlPanel(
                 .format(replay.secondsHidden(), end),
         )
         if (mode == ViewMode.DRIVER) Text("Lean forward or sideways to look around the pillar.")
+        if (mode == ViewMode.TABLE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(placement, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            if (!searching && spotSource != TableSpot.Source.TABLE) Button(onClick = onFindTable) { Text("Find my table") }
+        }
         Text("Estimated from your description. Not a record of what happened or of who was at fault.", fontSize = 14.sp)
     }
 }

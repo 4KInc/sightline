@@ -49,7 +49,7 @@ fun SceneEditor(
         Text(if (fromStory) "What Sightline understood" else "The scene", fontSize = 20.sp)
         Text(
             if (fromStory) "Tap a detail to change it. Guesses are marked until you change or confirm them."
-            else "Tap a detail to change it, or tell your own story above.",
+            else "Tap a detail to change it, or press Tell a story to describe your own.",
             fontSize = 14.sp,
         )
 

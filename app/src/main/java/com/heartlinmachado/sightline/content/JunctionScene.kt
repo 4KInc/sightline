@@ -6,11 +6,15 @@ import com.heartlinmachado.sightline.core.Frame
 import com.heartlinmachado.sightline.core.Pose
 import com.heartlinmachado.sightline.core.RoadUserKind
 import com.heartlinmachado.sightline.core.Vec3
+import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
+import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Quat
@@ -62,6 +66,18 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     private val otherForms = mutableMapOf<RoadUserKind, Entity>()
     private val ghostForms = mutableMapOf<RoadUserKind, Entity>()
 
+    /** Invisible slab over the junction that hands and rays can grab to move the model. */
+    val grabPad = Entity().apply {
+        components.set(
+            CollisionComponent(
+                collisionShape = listOf(ShapeResource.createBox(Vector3(34f, 3f, 34f))),
+                physicsMaterial = PhysicsMaterialResource(),
+            )
+        )
+        components.set(InteractableComponent())
+        place(Vector3(0f, 1.5f, 0f))
+    }
+
     /** Which road user is shown; both figures are built once and swapped. */
     var kind: RoadUserKind = initialKind
         set(v) { field = v; applyKind() }
@@ -91,6 +107,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         root.addChild(ghost)
         root.addChild(sightLine)
         root.addChild(hiddenLine)
+        root.addChild(grabPad)
     }
 
     private fun buildRoad() {
