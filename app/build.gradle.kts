@@ -1,3 +1,12 @@
+import java.util.Properties
+
+// Relay address and optional token come from local.properties (not committed):
+//   sightline.relayUrl=http://10.0.2.2:8787
+//   sightline.relayToken=...
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -17,6 +26,8 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
+        buildConfigField("String", "RELAY_URL", "\"${localProps.getProperty("sightline.relayUrl", "http://10.0.2.2:8787")}\"")
+        buildConfigField("String", "RELAY_TOKEN", "\"${localProps.getProperty("sightline.relayToken", "")}\"")
     }
 
     buildTypes {

@@ -1,6 +1,9 @@
 package com.heartlinmachado.sightline.content
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +21,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heartlinmachado.sightline.core.FormField
 import com.heartlinmachado.sightline.core.Frame
+import com.heartlinmachado.sightline.core.RoadUserKind
 import com.heartlinmachado.sightline.core.Replay
 import com.heartlinmachado.sightline.core.Scenario
 import com.heartlinmachado.sightline.core.Vec3
@@ -39,7 +44,7 @@ import kotlinx.coroutines.isActive
 enum class ViewMode(val label: String) {
     TABLE("Table"),
     DRIVER("Driver's seat"),
-    OTHER("Cyclist's seat"),
+    OTHER("Their seat"),
 }
 
 /**
@@ -60,6 +65,9 @@ private val TABLE_POS = Vector3(-0.15f, 1.2f, -1.25f)
 @Composable
 fun HomeStage() {
     var scenario by remember { mutableStateOf(Scenario()) }
+    var summary by remember { mutableStateOf<String?>(null) }
+    var assumed by remember { mutableStateOf<Set<FormField>>(emptySet()) }
+    var autoStory by remember { mutableStateOf<String?>(null) }
     val replay: Replay? = remember(scenario) { buildReplay(scenario) }
     var t by remember { mutableDoubleStateOf(0.0) }
     var playing by remember { mutableStateOf(true) }
@@ -101,10 +109,16 @@ fun HomeStage() {
         if (com.heartlinmachado.sightline.BuildConfig.DEBUG && dbg != null) {
             val parts = dbg.split(":")
             kotlinx.coroutines.delay(1500)
+            if (parts[0] == "STORY") {
+                autoStory = EXAMPLE_STORIES[(parts.getOrNull(1)?.toIntOrNull() ?: 0) % EXAMPLE_STORIES.size]
+                return@LaunchedEffect
+            }
             parts.getOrNull(1)?.toDoubleOrNull()?.let { t = it; playing = false }
             ViewMode.values().firstOrNull { it.name == parts[0] }?.let { enter(it) }
         }
     }
+
+    LaunchedEffect(scenario.other) { refs.scene?.kind = scenario.other }
 
     // Per-frame: advance time, move the world, work out what the driver sees right now.
     LaunchedEffect(replay) {
@@ -136,13 +150,30 @@ fun HomeStage() {
             refs.scene = scene
             attachments.entity(id = "panel")?.apply {
                 components[TransformComponent::class.java]?.apply {
-                    setPosition(Vector3(0.62f, 1.5f, -1.05f))
+                    setPosition(Vector3(0.45f, 1.52f, -1.35f))
                     setQuaternion(yawQuat(-0.5))
+                }
+                anchor.addChild(this)
+            }
+            attachments.entity(id = "story")?.apply {
+                components[TransformComponent::class.java]?.apply {
+                    setPosition(Vector3(-0.6f, 1.52f, -1.35f))
+                    setQuaternion(yawQuat(0.5))
                 }
                 anchor.addChild(this)
             }
         },
         attachments = {
+            AttachmentPanel(id = "story") {
+                StoryPanel(autoStory = autoStory, onScene = { r ->
+                    scenario = r.scenario
+                    summary = r.summary.ifBlank { null }
+                    assumed = r.assumed
+                    t = 0.0
+                    playing = true
+                    enter(ViewMode.TABLE)
+                })
+            }
             AttachmentPanel(id = "panel") {
                 ControlPanel(
                     replay = replay,
@@ -151,6 +182,9 @@ fun HomeStage() {
                     mode = mode,
                     liveSees = liveSees,
                     yourSpeed = scenario.yourSpeedKmh,
+                    kind = scenario.other,
+                    summary = summary,
+                    assumed = assumed,
                     onMode = { enter(it) },
                     onPlay = {
                         if (replay != null && t >= replay.frames.last().t) t = 0.0
@@ -229,6 +263,9 @@ private fun ControlPanel(
     mode: ViewMode,
     liveSees: Double,
     yourSpeed: Double,
+    kind: RoadUserKind,
+    summary: String?,
+    assumed: Set<FormField>,
     onMode: (ViewMode) -> Unit,
     onPlay: () -> Unit,
     onRestart: () -> Unit,
@@ -236,10 +273,14 @@ private fun ControlPanel(
     onSpeed: (Float) -> Unit,
 ) {
     Column(
-        modifier = Modifier.width(520.dp).padding(24.dp),
+        modifier = Modifier.width(520.dp).background(PanelColor, RoundedCornerShape(28.dp)).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Turning across a cyclist at a four-way stop", fontSize = 22.sp)
+        val who = if (kind == RoadUserKind.PEDESTRIAN) "the person on foot" else "the cyclist"
+        Text(summary ?: "Example: a cyclist from your left at a four-way stop", fontSize = 22.sp)
+        if (assumed.isNotEmpty()) {
+            Text("Guessed, not in your story: " + assumed.joinToString(", ") { fieldLabel(it, kind) } + ".", fontSize = 16.sp)
+        }
         if (replay == null) {
             Text("These two paths never cross, so there is nothing to replay.")
             return@Column
@@ -247,7 +288,10 @@ private fun ControlPanel(
         val end = replay.frames.last().t
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (m in ViewMode.values()) {
-                Button(onClick = { onMode(m) }) { Text(if (m == mode) "• ${m.label}" else m.label) }
+                val label = if (m == ViewMode.OTHER) {
+                    if (kind == RoadUserKind.PEDESTRIAN) "Walker's view" else "Cyclist's seat"
+                } else m.label
+                Button(onClick = { onMode(m) }) { Text(if (m == mode) "• $label" else label) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -263,11 +307,11 @@ private fun ControlPanel(
         )
         val pct = (liveSees * 100).toInt()
         Text(
-            if (liveSees < Replay.HIDDEN_BELOW) "You can see $pct% of the cyclist: hidden by the pillar"
-            else "You can see $pct% of the cyclist",
+            if (liveSees < Replay.HIDDEN_BELOW) "You can see $pct% of $who: hidden by the pillar"
+            else "You can see $pct% of $who",
             fontSize = 20.sp,
         )
-        Text("The cyclist could see your car the whole time.")
+        Text("${who.replaceFirstChar { it.uppercase() }} could see your car the whole time.")
         Text(
             "Hidden for %.1f of the last %.1f seconds."
                 .format(replay.secondsHidden(), end),
@@ -282,4 +326,12 @@ private fun ControlPanel(
         if (mode == ViewMode.DRIVER) Text("Lean forward or sideways to look around the pillar.")
         Text("Estimated from your description. Not a record of what happened or of who was at fault.", fontSize = 14.sp)
     }
+}
+
+private fun fieldLabel(f: FormField, kind: RoadUserKind): String = when (f) {
+    FormField.CAR_MOVEMENT -> "what the car did"
+    FormField.ROAD_USER -> "who it was"
+    FormField.CAME_FROM -> "where they came from"
+    FormField.CAR_SPEED -> "the car's speed"
+    FormField.OTHER_SPEED -> if (kind == RoadUserKind.PEDESTRIAN) "walking speed" else "the cyclist's speed"
 }

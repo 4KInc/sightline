@@ -48,7 +48,7 @@ private fun setBeam(e: Entity, a: Vector3, b: Vector3, thickness: Float) {
  * The junction, the car and the other road user, built from simple shapes.
  * [root] is what gets moved and scaled for the table view and the seat views.
  */
-class JunctionScene(private val cab: CabGeometry, private val otherKind: RoadUserKind) {
+class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     val root = Entity()
     private val car = Entity()
     private val other = Entity()
@@ -59,18 +59,29 @@ class JunctionScene(private val cab: CabGeometry, private val otherKind: RoadUse
     private val hidden = mat(0.95f, 0.20f, 0.20f)
     private val hiddenLine: Entity
     private var sightIsRed = false
+    private val otherForms = mutableMapOf<RoadUserKind, Entity>()
+    private val ghostForms = mutableMapOf<RoadUserKind, Entity>()
+
+    /** Which road user is shown; both figures are built once and swapped. */
+    var kind: RoadUserKind = initialKind
+        set(v) { field = v; applyKind() }
 
     init {
         buildRoad()
         buildCar()
-        buildOther(other, mat(1.0f, 0.62f, 0.05f), mat(0.1f, 0.1f, 0.1f))
+        val jacket = mat(1.0f, 0.62f, 0.05f)
+        val dark = mat(0.1f, 0.1f, 0.1f)
         val see = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4(1f, 0.15f, 0.15f, 1f))
             setOpacity(0.55f)
             setDepthTest(false)
             setDepthWrite(false)
         }
-        buildOther(ghost, see, see)
+        for (k in RoadUserKind.entries) {
+            otherForms[k] = Entity().also { buildOther(it, k, jacket, dark); other.addChild(it) }
+            ghostForms[k] = Entity().also { buildOther(it, k, see, see); ghost.addChild(it) }
+        }
+        applyKind()
         ghost.enabled = false
         sightLine = beam(Vector3(0f), Vector3(0f, 1f, 0f), 0.04f, seen)
         hiddenLine = beam(Vector3(0f), Vector3(0f, 1f, 0f), 0.04f, hidden)
@@ -155,7 +166,12 @@ class JunctionScene(private val cab: CabGeometry, private val otherKind: RoadUse
         car.addChild(box(Vector3(0.2f, 0.16f, 0.06f), trim).also { it.place(Vector3(-0.95f, 1.06f, -0.82f)) })
     }
 
-    private fun buildOther(other: Entity, jacket: UnlitMaterial, dark: UnlitMaterial) {
+    private fun applyKind() {
+        for ((k, e) in otherForms) e.enabled = k == kind
+        for ((k, e) in ghostForms) e.enabled = k == kind
+    }
+
+    private fun buildOther(other: Entity, otherKind: RoadUserKind, jacket: UnlitMaterial, dark: UnlitMaterial) {
         if (otherKind == RoadUserKind.CYCLIST) {
             for (z in listOf(-0.55f, 0.55f)) {
                 other.addChild(
