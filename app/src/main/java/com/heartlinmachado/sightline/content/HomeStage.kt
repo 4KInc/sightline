@@ -68,6 +68,9 @@ fun HomeStage() {
     var summary by remember { mutableStateOf<String?>(null) }
     var assumed by remember { mutableStateOf<Set<FormField>>(emptySet()) }
     var autoStory by remember { mutableStateOf<String?>(null) }
+    var fromStory by remember { mutableStateOf(false) }
+    var showDetails by remember { mutableStateOf(false) }
+    var storyText by remember { mutableStateOf("") }
     val replay: Replay? = remember(scenario) { buildReplay(scenario) }
     var t by remember { mutableDoubleStateOf(0.0) }
     var playing by remember { mutableStateOf(true) }
@@ -157,7 +160,7 @@ fun HomeStage() {
             }
             attachments.entity(id = "story")?.apply {
                 components[TransformComponent::class.java]?.apply {
-                    setPosition(Vector3(-0.6f, 1.52f, -1.35f))
+                    setPosition(Vector3(-0.62f, 1.62f, -1.35f))
                     setQuaternion(yawQuat(0.5))
                 }
                 anchor.addChild(this)
@@ -165,14 +168,38 @@ fun HomeStage() {
         },
         attachments = {
             AttachmentPanel(id = "story") {
-                StoryPanel(autoStory = autoStory, onScene = { r ->
-                    scenario = r.scenario
-                    summary = r.summary.ifBlank { null }
-                    assumed = r.assumed
-                    t = 0.0
-                    playing = true
-                    enter(ViewMode.TABLE)
-                })
+                if (showDetails) {
+                    SceneEditor(
+                        fromStory = fromStory,
+                        scenario = scenario,
+                        assumed = assumed,
+                        crosses = replay != null,
+                        onEdit = { sc, f ->
+                            if (sc != scenario) { scenario = sc; t = 0.0; playing = true; if (mode != ViewMode.TABLE) enter(ViewMode.TABLE) }
+                            assumed = assumed - f
+                        },
+                        onConfirmAll = { assumed = emptySet() },
+                        onBack = { showDetails = false },
+                    )
+                } else {
+                    StoryPanel(
+                        story = storyText,
+                        onStory = { storyText = it },
+                        autoStory = autoStory,
+                        onShowDetails = { showDetails = true },
+                        onScene = { r ->
+                            scenario = r.scenario
+                            summary = r.summary.ifBlank { null }
+                            assumed = r.assumed
+                            fromStory = true
+                            showDetails = true
+                            autoStory = null
+                            t = 0.0
+                            playing = true
+                            enter(ViewMode.TABLE)
+                        },
+                    )
+                }
             }
             AttachmentPanel(id = "panel") {
                 ControlPanel(
@@ -181,10 +208,8 @@ fun HomeStage() {
                     playing = playing,
                     mode = mode,
                     liveSees = liveSees,
-                    yourSpeed = scenario.yourSpeedKmh,
                     kind = scenario.other,
                     summary = summary,
-                    assumed = assumed,
                     onMode = { enter(it) },
                     onPlay = {
                         if (replay != null && t >= replay.frames.last().t) t = 0.0
@@ -192,7 +217,6 @@ fun HomeStage() {
                     },
                     onRestart = { t = 0.0; playing = true },
                     onScrub = { t = it.toDouble(); playing = false },
-                    onSpeed = { scenario = scenario.copy(yourSpeedKmh = it.toDouble()); t = 0.0 },
                 )
             }
         },
@@ -262,15 +286,12 @@ private fun ControlPanel(
     playing: Boolean,
     mode: ViewMode,
     liveSees: Double,
-    yourSpeed: Double,
     kind: RoadUserKind,
     summary: String?,
-    assumed: Set<FormField>,
     onMode: (ViewMode) -> Unit,
     onPlay: () -> Unit,
     onRestart: () -> Unit,
     onScrub: (Float) -> Unit,
-    onSpeed: (Float) -> Unit,
 ) {
     Column(
         modifier = Modifier.width(520.dp).background(PanelColor, RoundedCornerShape(28.dp)).padding(24.dp),
@@ -278,11 +299,9 @@ private fun ControlPanel(
     ) {
         val who = if (kind == RoadUserKind.PEDESTRIAN) "the person on foot" else "the cyclist"
         Text(summary ?: "Example: a cyclist from your left at a four-way stop", fontSize = 22.sp)
-        if (assumed.isNotEmpty()) {
-            Text("Guessed, not in your story: " + assumed.joinToString(", ") { fieldLabel(it, kind) } + ".", fontSize = 16.sp)
-        }
+
         if (replay == null) {
-            Text("These two paths never cross, so there is nothing to replay.")
+            Text("These two paths never cross, so there is nothing to replay. Change the details on the left.")
             return@Column
         }
         val end = replay.frames.last().t
@@ -316,22 +335,8 @@ private fun ControlPanel(
             "Hidden for %.1f of the last %.1f seconds."
                 .format(replay.secondsHidden(), end),
         )
-        Text("Your speed: %.0f km/h".format(yourSpeed))
-        Slider(
-            value = yourSpeed.toFloat(),
-            onValueChange = onSpeed,
-            valueRange = 20f..60f,
-            modifier = Modifier.fillMaxWidth(),
-        )
         if (mode == ViewMode.DRIVER) Text("Lean forward or sideways to look around the pillar.")
         Text("Estimated from your description. Not a record of what happened or of who was at fault.", fontSize = 14.sp)
     }
 }
 
-private fun fieldLabel(f: FormField, kind: RoadUserKind): String = when (f) {
-    FormField.CAR_MOVEMENT -> "what the car did"
-    FormField.ROAD_USER -> "who it was"
-    FormField.CAME_FROM -> "where they came from"
-    FormField.CAR_SPEED -> "the car's speed"
-    FormField.OTHER_SPEED -> if (kind == RoadUserKind.PEDESTRIAN) "walking speed" else "the cyclist's speed"
-}

@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -51,19 +52,24 @@ private sealed interface StoryStatus {
  * plainly why it can't show this one.
  */
 @Composable
-fun StoryPanel(autoStory: String? = null, onScene: (StoryResult.Ready) -> Unit) {
-    var story by remember { mutableStateOf("") }
+fun StoryPanel(
+    story: String,
+    onStory: (String) -> Unit,
+    autoStory: String? = null,
+    onShowDetails: (() -> Unit)? = null,
+    onScene: (StoryResult.Ready) -> Unit,
+) {
     var answer by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<StoryStatus>(StoryStatus.Idle) }
     var example by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    fun send(question: String? = null, reply: String? = null) {
-        if (story.isBlank()) return
+    fun send(text: String = story, question: String? = null, reply: String? = null) {
+        if (text.isBlank()) return
         status = StoryStatus.Sending
         scope.launch {
             status = try {
-                when (val r = RelayClient.read(story, question, reply).toResult()) {
+                when (val r = RelayClient.read(text, question, reply).toResult()) {
                     is StoryResult.Ready -> { onScene(r); StoryStatus.Built }
                     is StoryResult.Ask -> { answer = ""; StoryStatus.Asking(r.question) }
                     is StoryResult.NotSupported -> StoryStatus.TurnedDown(r.reason)
@@ -76,7 +82,7 @@ fun StoryPanel(autoStory: String? = null, onScene: (StoryResult.Ready) -> Unit) 
 
     // Debug builds only: lets a test send a story without the headset keyboard.
     androidx.compose.runtime.LaunchedEffect(autoStory) {
-        if (autoStory != null) { story = autoStory; send() }
+        if (autoStory != null) { onStory(autoStory); send(autoStory) }
     }
 
     Column(
@@ -87,7 +93,7 @@ fun StoryPanel(autoStory: String? = null, onScene: (StoryResult.Ready) -> Unit) 
         Text("Describe the near miss in your own words: what you were doing and where they came from.")
         TextField(
             value = story,
-            onValueChange = { story = it; if (status !is StoryStatus.Sending) status = StoryStatus.Idle },
+            onValueChange = { onStory(it); if (status !is StoryStatus.Sending) status = StoryStatus.Idle },
             placeholder = { Text("I was turning left at the stop sign when a cyclist…") },
             minLines = 3,
             maxLines = 6,
@@ -98,12 +104,15 @@ fun StoryPanel(autoStory: String? = null, onScene: (StoryResult.Ready) -> Unit) 
                 Text("Show me")
             }
             Button(onClick = {
-                story = EXAMPLE_STORIES[example % EXAMPLE_STORIES.size]
+                onStory(EXAMPLE_STORIES[example % EXAMPLE_STORIES.size])
                 example++
                 status = StoryStatus.Idle
             }) { Text("Use an example") }
+            if (onShowDetails != null) Button(onClick = onShowDetails) { Text("Scene details") }
         }
 
+        // Fixed-height area so the panel doesn't need to grow when a question appears.
+        Column(modifier = Modifier.height(170.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (val s = status) {
             StoryStatus.Idle -> {}
             StoryStatus.Sending -> Text("Reading your story…")
@@ -115,11 +124,12 @@ fun StoryPanel(autoStory: String? = null, onScene: (StoryResult.Ready) -> Unit) 
                     placeholder = { Text("Your answer") },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(onClick = { send(s.question, answer) }, enabled = answer.isNotBlank()) { Text("Answer") }
+                Button(onClick = { send(question = s.question, reply = answer) }, enabled = answer.isNotBlank()) { Text("Answer") }
             }
             is StoryStatus.TurnedDown -> Text("Sightline can't show this one yet. ${s.reason}")
             is StoryStatus.Failed -> Text(s.message)
-            StoryStatus.Built -> Text("Here's the scene. Anything your story didn't say is listed as a guess on the right.")
+            StoryStatus.Built -> Text("Here's the scene.")
+        }
         }
 
         Text(
