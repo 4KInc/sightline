@@ -20,3 +20,11 @@ Work in progress for the Build with AI - PICO Space Program (PICO Spatial SDK 6.
   family car, not a measurement of any real model.
 - The replay is an illustration built from a description. It is not a record of what
   happened or of who was at fault.
+
+## Story to scene
+
+- `core/StoryForm.kt`: the fixed form the AI fills in from a story (who is telling it, what the car did, where the other party came from, speeds, which parts the story actually stated) and the code that turns it into a `Scenario`. Perspective changes (a cyclist saying "a car from my left") are done in code, not by the model. If the paths would never cross, or the direction is missing, the app asks one question instead of guessing. Guessed parts are marked so the app can show them as estimates.
+- `core/src/test/resources/stories.json`: 20 messy test stories with the expected scene, written before any model was run on them.
+- `relay/`: a tiny server that holds the API key, so it never ships in the headset app. `POST /story {"story": "..."}` returns the filled form. Stories are not stored or logged.
+  - Run: `./gradlew :relay:run` with `ANTHROPIC_API_KEY` set (optional `SIGHTLINE_RELAY_TOKEN`, `HOST`, `PORT`, default `127.0.0.1:8787`; the emulator reaches it at `10.0.2.2`).
+  - Eval: `./gradlew :relay:eval` runs the 20 stories (one follow-up allowed) and prints a score; results go to `local/eval/`.

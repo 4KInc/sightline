@@ -31,3 +31,4 @@ rootProject.name = "Sightline"
 
 include(":app")
 include(":core")
+include(":relay")
