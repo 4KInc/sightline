@@ -144,6 +144,7 @@ fun HomeStage() {
     val momentNow by androidx.compose.runtime.rememberUpdatedState(hiddenIdx)
     var leanCm by remember { mutableStateOf(0) }
     var revealedCm by remember { mutableStateOf<Int?>(null) }
+    val reveal = remember { com.heartlinmachado.sightline.core.LeanReveal() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val hmd = remember { HMDTrackingProvider() }
@@ -209,12 +210,12 @@ fun HomeStage() {
         val i = momentNow ?: return
         t = r.frames[i].t
         playing = false
-        revealedCm = null
+        reveal.reset(); revealedCm = null
     }
 
     fun switchSeat(m: ViewMode) {
         mode = m
-        revealedCm = null
+        reveal.reset(); revealedCm = null
         // In a seat the dashboard would hide the lower half of the panel, so lift it.
         refs.panel?.components?.get(TransformComponent::class.java)
             ?.setPosition(if (m == ViewMode.TABLE) PANEL_AT_TABLE else PANEL_IN_SEAT)
@@ -338,9 +339,7 @@ fun HomeStage() {
                     val dz = head.z - s.head.z
                     leanCm = (kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) * 100).toInt()
                     // They came into view because the user leaned, not because time moved on.
-                    if (!playing && revealedCm == null && leanCm >= 2 &&
-                        before < Replay.HIDDEN_BELOW && liveSees >= Replay.HIDDEN_BELOW
-                    ) revealedCm = leanCm
+                    revealedCm = reveal.update(playing, leanCm, before.toDouble(), liveSees.toDouble())
                 } else leanCm = 0
             }
         }
@@ -483,10 +482,10 @@ fun HomeStage() {
                     onPlay = {
                         if (replay != null && t >= replay.frames.last().t) t = 0.0
                         playing = !playing
-                        revealedCm = null
+                        reveal.reset(); revealedCm = null
                     },
-                    onRestart = { t = 0.0; playing = true; revealedCm = null },
-                    onScrub = { t = it.toDouble(); playing = false; revealedCm = null },
+                    onRestart = { t = 0.0; playing = true; reveal.reset(); revealedCm = null },
+                    onScrub = { t = it.toDouble(); playing = false; reveal.reset(); revealedCm = null },
                     atHiddenMoment = hiddenIdx != null && replay != null && !playing &&
                         kotlin.math.abs(t - replay.frames[hiddenIdx].t) < 1e-6,
                     hasHiddenMoment = hiddenIdx != null,
@@ -497,7 +496,7 @@ fun HomeStage() {
                     change = change,
                     toldOutcome = toldOutcome,
                     outcome = outcome,
-                    onChange = { c -> if (c != change) { change = c; t = 0.0; playing = true; revealedCm = null } },
+                    onChange = { c -> if (c != change) { change = c; t = 0.0; playing = true; reveal.reset(); revealedCm = null } },
                 )
             }
         },
@@ -685,8 +684,8 @@ private fun MomentBox(
             VerdictKind.HIDDEN_BY_CAR -> when {
                 revealedCm != null -> {
                     Text(
-                        if (inViewNow) "There they are. You leaned $revealedCm cm."
-                        else "You saw them when you leaned $revealedCm cm. Lean again to look.",
+                        if (inViewNow) com.heartlinmachado.sightline.core.leanRevealText(revealedCm)
+                        else com.heartlinmachado.sightline.core.leanRevealText(revealedCm) + " Lean again to look.",
                         fontSize = 22.sp,
                     )
                     if (hint != null) Text("From the usual seat, about ${hint.cm} cm ${hint.direction.label} was enough to see them here.")

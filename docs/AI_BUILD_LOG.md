@@ -142,3 +142,10 @@ Checked: core 76 tests and relay 10 tests pass, the debug app builds, and the re
 - Replaced, without looking at verdicts first, with 1.38 m/s (4.97 km/h): the median speed at the stop sign of the "rolling stop" group (957 of 2,909 vehicles at five Montreal stop-controlled intersections) in Wen, Fu, Fu, Keung and Zhong, "Driver Behavior Classification at Stop-Controlled Intersections Using Video-Based Trajectory Data", *Sustainability* 13(3), 1404 (2021), Table 4, doi:10.3390/su13031404. The figure was checked against the article's own table.
 - What changed, accepted as is: d05 (rolled through the stop, walker from the left) went from "left pillar, 4.20 s, 4 of 9 the same" to "in view, 8 of 9 the same". n22 stays in view. No other story changed.
 - Limitation: the replay holds a rolled car at that speed through the crossing, while real drivers speed up again after the line.
+
+### 3. Lean text
+
+- New wording: "They appeared after you leaned N cm." (or, once they're out of view again, the same line plus "Lean again to look.").
+- N is saved on the first paused frame where the other person goes from hidden (under 25% visible) to in view while the lean is at least 2 cm. It doesn't change if the user keeps leaning, or loses them and finds them again. It is cleared on replay, scrubbing, Play, or a change. This rule now lives in `core/LeanReveal.kt`, with tests in `LeanRevealTest` (core tests 77 -> 81).
+- That explains the Phase 6 gap: `pico-cli camera move` glides the head, so the cyclist appeared partway through the 8 cm move, and the app reported the lean at that moment.
+- Seen in the emulator with the new example speeds: after "move right 8 centimeters", the panel read "They appeared after you leaned 7 cm." with 41% of the cyclist visible.
