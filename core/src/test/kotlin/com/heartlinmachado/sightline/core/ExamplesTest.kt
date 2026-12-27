@@ -22,6 +22,14 @@ class ExamplesTest {
         assertEquals(BlockerKind.LEFT_PILLAR, v.part)
     }
 
+    @Test fun firstStatesBothSpeedsSoThereIsNoSweep() {
+        val r = StoryForm.fromMap(examples[0]["form"] as Map<*, *>).toResult() as StoryResult.Ready
+        assert(FormField.CAR_SPEED !in r.assumed && FormField.OTHER_SPEED !in r.assumed) { r.assumed }
+        assertEquals(40.2, r.scenario.yourSpeedKmh, 0.5)
+        assertEquals(17.7, r.scenario.otherSpeedKmh, 0.5)
+        assertEquals(null, sweepVerdicts(r.scenario, guessCar = false, guessOther = false))
+    }
+
     @Test fun secondIsHiddenByTheVan() {
         val v = verdictOf(1)
         assertEquals(VerdictKind.HIDDEN_BY_STREET, v.kind)

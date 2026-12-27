@@ -16,7 +16,7 @@ Every story gets one of four answers, worked out from the replay:
 
 Each answer has its own moment in the driver's seat: a pause where the pillar hid them, with a lean only when a small one would help; a pause just before they come out from behind the van; a nudge to look over your shoulder; or a highlight when they first came into view. From their seat, the app says what they had a clear view of. It never says who was at fault, and anything the story didn't say is shown as a guess you can change. When speeds were guessed, the headline also says how many likely speed combinations give the same answer.
 
-**Try it without typing:** the first screen has three examples (a cyclist from the left, a cyclist behind a parked van, someone crossing on foot). Each lands a different answer. Their story-reader answers are saved in the app, so they work offline. Screenshots of each are in [`docs/screenshots/`](docs/screenshots/).
+**Try it without typing:** the first screen has three examples (a cyclist from the left, a cyclist behind a parked van, someone crossing on foot). Each lands a different answer. Their story-reader answers are saved in the app, so they work offline. The first example states both speeds (a car at about 25 mph, a bike at about 11 mph). Those speeds were chosen to show the effect: at them the cyclist stays behind the left pillar for 5.0 seconds. At other speeds the pillar can hide them for less time or not at all. Screenshots of each are in [`docs/screenshots/`](docs/screenshots/).
 
 - How the story reader scores on 27 hand-written stories: [`docs/EVAL.md`](docs/EVAL.md)
 - Building a release APK: [`docs/RELEASE.md`](docs/RELEASE.md)

@@ -126,3 +126,12 @@ Not done, with reasons:
 - No license added: that's for the user to decide.
 
 Checked: core 76 tests and relay 10 tests pass, the debug app builds, and the renamed text shows in the emulator.
+
+## Follow-up (asked after the eight phases)
+
+### 1. Main example states both speeds
+
+- The first example now says "at about 25 mph" and "a cyclist doing about 11 mph". The bundled form is a new real story-reader response to that text (local relay, 2026-12-27): `car_speed_kmh` 40.2, `other_speed_kmh` 17.7, both in `stated`. Nothing is guessed, so there's no speed sweep.
+- Verdict worked out from that form: the left windscreen pillar hid the cyclist for 5.0 s (visible for 0.65 of the last 5.65 s). New test `firstStatesBothSpeedsSoThereIsNoSweep`.
+- The README says the example speeds were chosen to show the effect.
+- Seen in the emulator: the headline with no sweep line, and the speeds shown as stated, not as guesses (`docs/screenshots/ex0-table.png`, `ex0-driver.png`).

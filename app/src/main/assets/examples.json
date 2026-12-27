@@ -3,7 +3,7 @@
   "examples": [
     {
       "label": "Bike from the left",
-      "story": "I was driving straight through a crossroads, no stop sign on my side, and a cyclist came from my left out of nowhere. I braked hard.",
+      "story": "I was driving straight through a crossroads at about 25 mph, no stop sign on my side, and a cyclist doing about 11 mph came from my left out of nowhere. I braked hard.",
       "form": {
         "usable": true,
         "not_supported": null,
@@ -14,16 +14,18 @@
         "car_stop": "NO_STOP",
         "street_object": "NONE",
         "street_object_side": "UNKNOWN",
-        "car_speed_kmh": null,
-        "other_speed_kmh": null,
+        "car_speed_kmh": 40.2,
+        "other_speed_kmh": 17.7,
         "stated": [
           "CAR_MOVEMENT",
           "ROAD_USER",
           "CAME_FROM",
+          "CAR_SPEED",
+          "OTHER_SPEED",
           "CAR_STOP"
         ],
         "question": null,
-        "summary": "I was driving straight through a crossroads with no stop sign on my side when a cyclist suddenly came from my left, and I braked hard."
+        "summary": "I was driving straight through a crossroads at about 25 mph with no stop sign on my side when a cyclist doing about 11 mph came from my left, and I braked hard."
       }
     },
     {
