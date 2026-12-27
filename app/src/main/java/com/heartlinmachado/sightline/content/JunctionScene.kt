@@ -78,6 +78,12 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         place(Vector3(0f, 1.5f, 0f))
     }
 
+    private val stopMarks = Entity()
+
+    /** Show the stop line and sign on the driver's approach. */
+    var driverStop: Boolean = true
+        set(v) { field = v; stopMarks.enabled = v }
+
     /** Which road user is shown; both figures are built once and swapped. */
     var kind: RoadUserKind = initialKind
         set(v) { field = v; applyKind() }
@@ -127,11 +133,21 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             root.addChild(box(Vector3(0.12f, 0.025f, len), paint).also { it.place(Vector3(0f, 0.012f, mid)) })
             root.addChild(box(Vector3(len, 0.025f, 0.12f), paint).also { it.place(Vector3(mid, 0.012f, 0f)) })
         }
-        // Stop lines: right-hand half of each approach (north/south roads use scene z).
-        root.addChild(box(Vector3(h, 0.026f, 0.35f), paint).also { it.place(Vector3(h / 2, 0.013f, h + 0.2f)) })
-        root.addChild(box(Vector3(h, 0.026f, 0.35f), paint).also { it.place(Vector3(-h / 2, 0.013f, -h - 0.2f)) })
-        root.addChild(box(Vector3(0.35f, 0.026f, h), paint).also { it.place(Vector3(-h - 0.2f, 0.013f, h / 2)) })
-        root.addChild(box(Vector3(0.35f, 0.026f, h), paint).also { it.place(Vector3(h + 0.2f, 0.013f, -h / 2)) })
+        // A stop line and sign only on the driver's own approach, and only when the story had one.
+        // (Core frame: the driver comes from the south, so scene z is positive.) No other
+        // approach is drawn with a stop, because the story doesn't tell us about them.
+        val lineZ = FourWayStop.STOP_LINE_CENTRE.toFloat()
+        stopMarks.addChild(box(Vector3(h, 0.026f, FourWayStop.STOP_LINE_DEPTH.toFloat()), paint).also { it.place(Vector3(h / 2, 0.013f, lineZ)) })
+        val signX = h + 0.5f
+        val signZ = FourWayStop.STOP_LINE_BACK.toFloat() + 0.2f
+        stopMarks.addChild(box(Vector3(0.06f, 2.1f, 0.06f), kerb).also { it.place(Vector3(signX, 0.15f + 1.05f, signZ)) })
+        stopMarks.addChild(
+            ModelEntity(MeshResource.createCylinder(radius = 0.3f, height = 0.03f), mat(0.80f, 0.08f, 0.08f)).also {
+                // Face the sign towards the approaching driver (scene +z).
+                it.place(Vector3(signX, 2.1f, signZ + 0.05f), Quat(0.7071068f, 0f, 0f, 0.7071068f))
+            },
+        )
+        root.addChild(stopMarks)
         // Corner blocks so the junction reads as a street corner from above.
         for (sx in listOf(-1f, 1f)) for (sz in listOf(-1f, 1f)) {
             val size = 6f

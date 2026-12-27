@@ -9,8 +9,9 @@ class StoryFormTest {
     private fun form(
         teller: String = "DRIVER", movement: String = "STRAIGHT", user: String = "CYCLIST",
         from: String = "FROM_LEFT", car: Double? = null, other: Double? = null,
-        stated: List<String> = listOf("CAR_MOVEMENT", "ROAD_USER", "CAME_FROM"),
+        stated: List<String> = listOf("CAR_MOVEMENT", "ROAD_USER", "CAME_FROM", "CAR_STOP"),
         usable: Boolean = true, notSupported: String? = null, question: String? = null,
+        stop: String? = "NO_STOP",
     ) = StoryForm.fromJson(
         MiniJson.write(
             mapOf(
@@ -18,7 +19,7 @@ class StoryFormTest {
                 "car_movement" to movement, "road_user" to user, "came_from" to from,
                 "car_speed_kmh" to car, "other_speed_kmh" to other, "stated" to stated,
                 "question" to question, "summary" to "A near miss.",
-            )
+            ) + (if (stop != null) mapOf("car_stop" to stop) else emptyMap())
         )
     )
 
@@ -66,7 +67,7 @@ class StoryFormTest {
     }
 
     @Test fun statedSpeedsAreUsedAndClamped() {
-        val r = form(car = 40.0, other = 120.0, stated = listOf("CAR_MOVEMENT", "ROAD_USER", "CAME_FROM", "CAR_SPEED", "OTHER_SPEED"))
+        val r = form(car = 40.0, other = 120.0, stated = listOf("CAR_MOVEMENT", "ROAD_USER", "CAME_FROM", "CAR_SPEED", "OTHER_SPEED", "CAR_STOP"))
             .toResult() as StoryResult.Ready
         assertEquals(40.0, r.scenario.yourSpeedKmh, 0.0)
         assertEquals(45.0, r.scenario.otherSpeedKmh, 0.0)
@@ -77,6 +78,35 @@ class StoryFormTest {
         val r = form(movement = "UNKNOWN", user = "UNKNOWN", stated = listOf("CAME_FROM")).toResult() as StoryResult.Ready
         assertEquals(Movement.STRAIGHT, r.scenario.yourMovement)
         assertTrue(FormField.CAR_MOVEMENT in r.assumed && FormField.ROAD_USER in r.assumed)
+    }
+
+    @Test fun stoppedCarIsCarriedIntoTheScene() {
+        val r = form(stop = "STOPPED").toResult() as StoryResult.Ready
+        assertEquals(CarStop.STOPPED, r.scenario.carStop)
+        assertTrue(FormField.CAR_STOP !in r.assumed)
+    }
+
+    @Test fun rolledCarUsesARollingSpeedUnlessOneIsGiven() {
+        val r = form(stop = "ROLLED").toResult() as StoryResult.Ready
+        assertEquals(CarStop.ROLLED, r.scenario.carStop)
+        assertEquals(DEFAULT_CAR_ROLLING_KMH, r.scenario.yourSpeedKmh, 0.0)
+        val given = form(stop = "ROLLED", car = 18.0, stated = listOf("CAR_MOVEMENT", "ROAD_USER", "CAME_FROM", "CAR_STOP", "CAR_SPEED"))
+            .toResult() as StoryResult.Ready
+        assertEquals(18.0, given.scenario.yourSpeedKmh, 0.0)
+    }
+
+    @Test fun unknownStopKeepsTheCarMovingAndMarksItAGuess() {
+        for (stop in listOf("UNKNOWN", null)) {
+            val r = form(stop = stop, stated = listOf("CAR_MOVEMENT", "ROAD_USER", "CAME_FROM")).toResult() as StoryResult.Ready
+            assertEquals(CarStop.NO_STOP, r.scenario.carStop)
+            assertTrue(FormField.CAR_STOP in r.assumed)
+        }
+    }
+
+    @Test fun schemaHasCarStop() {
+        val s = MiniJson.parse(StoryForm.SCHEMA_JSON) as Map<*, *>
+        val p = (s["properties"] as Map<*, *>)["car_stop"] as Map<*, *>
+        assertEquals(listOf("STOPPED", "ROLLED", "NO_STOP", "UNKNOWN"), p["enum"])
     }
 
     @Test fun schemaRequiresEveryProperty() {

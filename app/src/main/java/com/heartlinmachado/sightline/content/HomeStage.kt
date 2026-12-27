@@ -251,6 +251,9 @@ fun HomeStage() {
     }
 
     LaunchedEffect(scenario.other) { refs.scene?.kind = scenario.other }
+    LaunchedEffect(scenario.carStop, refs.scene) {
+        refs.scene?.driverStop = com.heartlinmachado.sightline.core.FourWayStop.driverHasStopLine(scenario.carStop)
+    }
 
     // Per-frame: advance time, move the world, work out what the driver sees right now.
     LaunchedEffect(replay) {

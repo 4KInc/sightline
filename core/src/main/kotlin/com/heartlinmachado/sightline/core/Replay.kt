@@ -49,6 +49,34 @@ data class Replay(
 
 private fun kmh(v: Double) = v / 3.6
 
+/** Where the car is along its path [toGo] seconds before the meeting moment. */
+sealed interface CarMotion {
+    fun sAt(toGo: Double): Double
+
+    class Constant(private val meetS: Double, private val speed: Double) : CarMotion {
+        override fun sAt(toGo: Double) = meetS - speed * toGo
+    }
+
+    /**
+     * Waits at [startS], then pulls away at a steady [accel] so it reaches [meetS] exactly at
+     * the meeting moment. Position and speed are continuous; it never rolls backwards.
+     */
+    class FromStop(private val startS: Double, private val meetS: Double, private val accel: Double) : CarMotion {
+        /** Seconds from setting off to the meeting moment. */
+        val moveSeconds = kotlin.math.sqrt(2 * (meetS - startS) / accel)
+        override fun sAt(toGo: Double): Double {
+            val moving = (moveSeconds - toGo).coerceAtLeast(0.0)
+            return startS + 0.5 * accel * moving * moving
+        }
+    }
+}
+
+/** The car's motion for this scenario, timed so it reaches [conflict] at the meeting moment. */
+fun carMotion(sc: Scenario, conflict: Conflict): CarMotion = when (sc.carStop) {
+    CarStop.STOPPED -> CarMotion.FromStop(FourWayStop.stopLineS(sc.cab.length), conflict.carS, sc.setOffAccel)
+    CarStop.ROLLED, CarStop.NO_STOP -> CarMotion.Constant(conflict.carS, kmh(sc.yourSpeedKmh))
+}
+
 /**
  * Rebuilds the [seconds] leading up to the moment both would have reached the same spot.
  * Stops [stopShortBy] seconds early: it is a near miss, not a crash.
@@ -64,7 +92,7 @@ fun buildReplay(
     val carPath = FourWayStop.carPath(sc.yourMovement)
     val otherPath = FourWayStop.otherPath(sc.otherApproach)
     val conflict = findConflict(carPath, otherPath) ?: return null
-    val vc = kmh(sc.yourSpeedKmh)
+    val motion = carMotion(sc, conflict)
     val vo = kmh(sc.otherSpeedKmh)
     val blockersLocal = sc.cab.blockers()
     val otherTargetsLocal = sc.other.bodyPoints()
@@ -76,7 +104,8 @@ fun buildReplay(
     val end = seconds - stopShortBy
     while (t <= end + 1e-9) {
         val toGo = seconds - t
-        val car = carPath.poseAt(conflict.carS - vc * (toGo + carDelay))
+        // Waiting carDelay seconds longer shifts the car's whole timeline later.
+        val car = carPath.poseAt(motion.sAt(toGo + carDelay))
         val other = otherPath.poseAt(conflict.otherS - vo * toGo)
         val eye = car.toWorld(eyeLocal)
         val blockers = blockersLocal.map { q -> q.map(car::toWorld) }
@@ -184,7 +213,8 @@ fun Replay.outcome(threshold: Double = Replay.HIDDEN_BELOW): Outcome {
     }
     val end = frames.last()
     val meetT = end.t + stopShortBy
-    val shortBy = (scenario.yourSpeedKmh / 3.6) * carDelay
+    // Where the car really was at the meeting moment, from its own motion (not speed x delay).
+    val shortBy = conflict.carS - carMotion(scenario, conflict).sAt(carDelay)
     return Outcome(
         secondsHidden = secondsHidden(threshold),
         inViewFor = firstOfLastRun?.let { meetT - it.t },

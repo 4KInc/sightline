@@ -9,8 +9,11 @@ enum class FormKind { CYCLIST, PEDESTRIAN, UNKNOWN }
 /** Where the *other* party came from, as the teller saw it while approaching the junction. */
 enum class FormDirection { FROM_LEFT, FROM_RIGHT, ONCOMING, SAME_DIRECTION, UNKNOWN }
 
+/** Whether the car stopped first. UNKNOWN keeps the car moving and marks that as a guess. */
+enum class FormStop { STOPPED, ROLLED, NO_STOP, UNKNOWN }
+
 /** The parts of the scene the app shows as editable chips. */
-enum class FormField { CAR_MOVEMENT, ROAD_USER, CAME_FROM, CAR_SPEED, OTHER_SPEED }
+enum class FormField { CAR_MOVEMENT, ROAD_USER, CAME_FROM, CAR_SPEED, OTHER_SPEED, CAR_STOP }
 
 /**
  * The fixed form the AI fills in from a near-miss story. The AI only reads the story;
@@ -25,6 +28,7 @@ data class StoryForm(
     val cameFrom: FormDirection,
     val carSpeedKmh: Double?,
     val otherSpeedKmh: Double?,
+    val carStop: FormStop = FormStop.UNKNOWN,
     val stated: Set<FormField>,
     val question: String?,
     val summary: String,
@@ -36,7 +40,7 @@ data class StoryForm(
   "type": "object",
   "additionalProperties": false,
   "required": ["usable", "not_supported", "teller", "car_movement", "road_user", "came_from",
-               "car_speed_kmh", "other_speed_kmh", "stated", "question", "summary"],
+               "car_stop", "car_speed_kmh", "other_speed_kmh", "stated", "question", "summary"],
   "properties": {
     "usable": {"type": "boolean", "description": "True if the story is one car and one cyclist or pedestrian meeting (or nearly meeting) at an ordinary crossroads or T-junction."},
     "not_supported": {"type": ["string", "null"], "description": "If usable is false: a short plain reason, e.g. 'It happened at a roundabout.' Otherwise null."},
@@ -44,9 +48,10 @@ data class StoryForm(
     "car_movement": {"type": "string", "enum": ["STRAIGHT", "LEFT", "RIGHT", "UNKNOWN"], "description": "What the car did at the junction, from the car's own point of view."},
     "road_user": {"type": "string", "enum": ["CYCLIST", "PEDESTRIAN", "UNKNOWN"], "description": "The person who was not in the car."},
     "came_from": {"type": "string", "enum": ["FROM_LEFT", "FROM_RIGHT", "ONCOMING", "SAME_DIRECTION", "UNKNOWN"], "description": "Where the OTHER party came from, as seen by the TELLER while approaching the junction. If the teller is the driver this is where the cyclist or pedestrian came from; if the teller is the cyclist or pedestrian this is where the car came from."},
+    "car_stop": {"type": "string", "enum": ["STOPPED", "ROLLED", "NO_STOP", "UNKNOWN"], "description": "STOPPED: the story says or clearly implies the car stopped and then set off (e.g. 'pulling out from the stop sign'). ROLLED: the driver went through a stop without fully stopping. NO_STOP: the car had no stop, or the story says it didn't stop. UNKNOWN: the story doesn't say."},
     "car_speed_kmh": {"type": ["number", "null"], "description": "The car's speed in km/h if the story gives one (convert mph), else null."},
     "other_speed_kmh": {"type": ["number", "null"], "description": "The cyclist's or pedestrian's speed in km/h if the story gives one, else null."},
-    "stated": {"type": "array", "items": {"type": "string", "enum": ["CAR_MOVEMENT", "ROAD_USER", "CAME_FROM", "CAR_SPEED", "OTHER_SPEED"]}, "description": "Which fields the story actually says, as opposed to ones you had to guess."},
+    "stated": {"type": "array", "items": {"type": "string", "enum": ["CAR_MOVEMENT", "ROAD_USER", "CAME_FROM", "CAR_SPEED", "OTHER_SPEED", "CAR_STOP"]}, "description": "Which fields the story actually says, as opposed to ones you had to guess."},
     "question": {"type": ["string", "null"], "description": "One short question to ask the teller when came_from is UNKNOWN or the story contradicts itself. Null when nothing essential is missing."},
     "summary": {"type": "string", "description": "One plain sentence restating what happened, from the teller's point of view."}
   }
@@ -67,6 +72,7 @@ data class StoryForm(
                 cameFrom = enumOr(str("came_from"), FormDirection.UNKNOWN),
                 carSpeedKmh = num("car_speed_kmh"),
                 otherSpeedKmh = num("other_speed_kmh"),
+                carStop = enumOr(str("car_stop"), FormStop.UNKNOWN),
                 stated = (m["stated"] as? List<*>).orEmpty()
                     .mapNotNull { s -> FormField.entries.firstOrNull { it.name == s } }.toSet(),
                 question = str("question")?.takeIf { it.isNotBlank() },
@@ -92,6 +98,8 @@ const val DEFAULT_CAR_STRAIGHT_KMH = 36.0
 const val DEFAULT_CAR_TURNING_KMH = 20.0
 const val DEFAULT_CYCLIST_KMH = 15.0
 const val DEFAULT_PEDESTRIAN_KMH = 5.0
+/** Speed of a car rolling through a stop without stopping, km/h. An estimate. */
+const val DEFAULT_CAR_ROLLING_KMH = 12.0
 
 /**
  * Where the cyclist or pedestrian came from relative to the car, given where the teller
@@ -143,13 +151,23 @@ fun StoryForm.toResult(): StoryResult {
         return StoryResult.Ask(crossingQuestion(movement, approach, kind))
     }
 
-    val carDefault = if (movement == Movement.STRAIGHT) DEFAULT_CAR_STRAIGHT_KMH else DEFAULT_CAR_TURNING_KMH
+    val stop = when (carStop) {
+        FormStop.STOPPED -> CarStop.STOPPED
+        FormStop.ROLLED -> CarStop.ROLLED
+        FormStop.NO_STOP -> CarStop.NO_STOP
+        FormStop.UNKNOWN -> CarStop.NO_STOP.also { assumed += FormField.CAR_STOP }
+    }
+    val carDefault = when {
+        stop == CarStop.ROLLED -> DEFAULT_CAR_ROLLING_KMH
+        movement == Movement.STRAIGHT -> DEFAULT_CAR_STRAIGHT_KMH
+        else -> DEFAULT_CAR_TURNING_KMH
+    }
     val otherDefault = if (kind == RoadUserKind.PEDESTRIAN) DEFAULT_PEDESTRIAN_KMH else DEFAULT_CYCLIST_KMH
     val otherMax = if (kind == RoadUserKind.PEDESTRIAN) 15.0 else 45.0
     val carSpeed = carSpeedKmh?.coerceIn(5.0, 90.0) ?: carDefault
     val otherSpeed = otherSpeedKmh?.coerceIn(2.0, otherMax) ?: otherDefault
 
-    for (f in listOf(FormField.CAR_MOVEMENT, FormField.ROAD_USER, FormField.CAME_FROM, FormField.CAR_SPEED, FormField.OTHER_SPEED)) {
+    for (f in FormField.entries) {
         if (f !in stated) assumed += f
     }
     if (teller != Teller.DRIVER) assumed -= FormField.ROAD_USER // the teller is the road user
@@ -161,6 +179,7 @@ fun StoryForm.toResult(): StoryResult {
             other = kind,
             otherApproach = approach,
             otherSpeedKmh = otherSpeed,
+            carStop = stop,
         ),
         assumed,
         summary,

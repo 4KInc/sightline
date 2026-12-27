@@ -5,6 +5,9 @@ import kotlin.math.abs
 /** What the driver ("you") did at the junction. "You" always approach from the south. */
 enum class Movement { STRAIGHT, LEFT, RIGHT }
 
+/** Whether the driver stopped at the junction before going. */
+enum class CarStop { STOPPED, ROLLED, NO_STOP }
+
 /** Where the other road user came from, relative to the driver. */
 enum class OtherApproach { FROM_LEFT, FROM_RIGHT, ONCOMING, SAME_DIRECTION }
 
@@ -26,7 +29,17 @@ data class Scenario(
      */
     val driverLookLimitDeg: Double = 110.0,
     val cab: CabGeometry = CabGeometry(),
+    /** STOPPED: the car waits at the stop line and pulls away. Otherwise it keeps [yourSpeedKmh]. */
+    val carStop: CarStop = CarStop.NO_STOP,
+    /** How hard a stopped car pulls away, m/s². An estimate (see [DEFAULT_SETOFF_ACCEL]). */
+    val setOffAccel: Double = DEFAULT_SETOFF_ACCEL,
 )
+
+/**
+ * How hard a car pulls away from a stop, m/s². An ESTIMATE: ordinary pull-aways from a stop
+ * line are usually quoted at roughly 1 to 2.5 m/s²; this is the middle of that range.
+ */
+const val DEFAULT_SETOFF_ACCEL = 1.5
 
 /** One lane each way, 3.5 m wide; the junction box spans -3.5..3.5 on both axes. */
 object FourWayStop {
@@ -35,6 +48,17 @@ object FourWayStop {
     /** Cyclists and pedestrians keep 0.75 m in from the kerb. */
     const val KERB_GAP = 0.75
     private const val FAR = 80.0
+    /** The stop line is painted this far from the junction centre... */
+    const val STOP_LINE_CENTRE = HALF_ROAD + 0.2
+    /** ...and is this deep, so its back edge, where a stopped car's front bumper waits, is here. */
+    const val STOP_LINE_DEPTH = 0.35
+    const val STOP_LINE_BACK = STOP_LINE_CENTRE + STOP_LINE_DEPTH / 2
+
+    /** Only the driver's own approach is known to have a stop line: when the story says they stopped or rolled through one. */
+    fun driverHasStopLine(stop: CarStop): Boolean = stop != CarStop.NO_STOP
+
+    /** Distance along any car path where the car's centre sits with its front bumper at the stop line. */
+    fun stopLineS(carLength: Double): Double = FAR - STOP_LINE_BACK - carLength / 2
 
     fun carPath(m: Movement): Path {
         val x = LANE / 2

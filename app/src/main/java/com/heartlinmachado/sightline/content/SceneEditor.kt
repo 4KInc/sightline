@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heartlinmachado.sightline.core.CarStop
+import com.heartlinmachado.sightline.core.DEFAULT_CAR_ROLLING_KMH
 import com.heartlinmachado.sightline.core.DEFAULT_CYCLIST_KMH
 import com.heartlinmachado.sightline.core.DEFAULT_PEDESTRIAN_KMH
 import com.heartlinmachado.sightline.core.FormField
@@ -56,6 +58,12 @@ fun SceneEditor(
         Detail("The car", movementLabel(scenario.yourMovement), FormField.CAR_MOVEMENT in assumed) {
             onEdit(scenario.copy(yourMovement = next(scenario.yourMovement)), FormField.CAR_MOVEMENT)
         }
+        Detail("At the junction", stopLabel(scenario.carStop), FormField.CAR_STOP in assumed) {
+            val stop = CarStop.entries[(scenario.carStop.ordinal + 1) % CarStop.entries.size]
+            // A car rolling through a stop goes slowly unless the story gave its speed.
+            val speed = if (stop == CarStop.ROLLED && FormField.CAR_SPEED in assumed) DEFAULT_CAR_ROLLING_KMH else scenario.yourSpeedKmh
+            onEdit(scenario.copy(carStop = stop, yourSpeedKmh = speed), FormField.CAR_STOP)
+        }
         Detail("Who else", if (walker) "Someone on foot" else "Someone on a bike", FormField.ROAD_USER in assumed) {
             val kind = if (walker) RoadUserKind.CYCLIST else RoadUserKind.PEDESTRIAN
             // Keep the other speed sensible for the new road user unless the story gave it.
@@ -71,11 +79,17 @@ fun SceneEditor(
             Text("With these choices their paths don't cross. Change what the car did or where they came from.", fontSize = 15.sp)
         }
 
-        SpeedRow(
+        if (scenario.carStop == CarStop.STOPPED) {
+            // A stopped car has no cruising speed: it pulls away, and how hard is an estimate.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Car: set off from a stop")
+                GuessTag("pull-away estimated")
+            }
+        } else SpeedRow(
             label = "Car speed",
             value = scenario.yourSpeedKmh,
             guess = FormField.CAR_SPEED in assumed,
-            range = 10f..60f,
+            range = 5f..60f,
         ) { onEdit(scenario.copy(yourSpeedKmh = it), FormField.CAR_SPEED) }
         SpeedRow(
             label = if (walker) "Walking speed" else "Bike speed",
@@ -117,9 +131,9 @@ private fun SpeedRow(label: String, value: Double, guess: Boolean, range: Closed
 }
 
 @Composable
-private fun GuessTag() {
+private fun GuessTag(text: String = "guess") {
     Text(
-        "guess",
+        text,
         fontSize = 13.sp,
         modifier = Modifier.background(GuessTint, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
     )
@@ -129,6 +143,12 @@ private fun movementLabel(m: Movement) = when (m) {
     Movement.STRAIGHT -> "Went straight on"
     Movement.LEFT -> "Turned left"
     Movement.RIGHT -> "Turned right"
+}
+
+private fun stopLabel(s: CarStop) = when (s) {
+    CarStop.STOPPED -> "Stopped, then went"
+    CarStop.ROLLED -> "Rolled through a stop"
+    CarStop.NO_STOP -> "Didn't stop"
 }
 
 private fun approachLabel(a: OtherApproach) = when (a) {
