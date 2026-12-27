@@ -172,3 +172,14 @@ Checked: core 76 tests and relay 10 tests pass, the debug app builds, and the re
 | Cyclist's seat | 2,172 | 16.67 ms | 16.67 ms |
 
 - What this shows: the per-frame work (moving the scene, sight-line checks) keeps up with the emulator's 60 frames a second in every view. It is not headset render time, and the emulator caps at 60 Hz, so it can't show headroom. It hasn't been measured on a headset.
+
+### 6. Polish
+
+**6a. Car interior.** The drawn car was one box up to the window line along its whole length. A new ray test showed that this box hid close, low things the maths counts as visible, because the maths has no bonnet. New `core/CarLook.kt` describes the drawn car as boxes:
+- door skins and the rear of the car
+- a headliner on the maths roof
+- inside the cab, all below the window line: seats and floor, a dashboard, door cards, and a steering wheel whose top is 3 cm under the window line
+- a bonnet that slopes down under the line from the driver's eye (plus 5 cm, for sitting up) over the dashboard edge
+- headlights and wheels
+
+`CarLookTest` fires rays from the driver's eye and from five eyes moved 5 cm (about 61,000 rays) out to 95° each side. It checks that nothing the drawn car hides is visible to the maths. The old single box fails this test; the new car passes. Pillars and mirrors are still drawn from the exact maths quads. The rear pillars are only drawn, not counted, and sit behind the driver, outside what the answers look at. Core tests 88 -> 91. Before and after: `docs/screenshots/polish-1-interior-*.png`.

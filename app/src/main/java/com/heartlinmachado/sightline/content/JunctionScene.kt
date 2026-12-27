@@ -9,6 +9,7 @@ import com.heartlinmachado.sightline.core.RoadUserKind
 import com.heartlinmachado.sightline.core.StreetObject
 import com.heartlinmachado.sightline.core.StreetObjectType
 import com.heartlinmachado.sightline.core.Vec3
+import com.heartlinmachado.sightline.core.lookBoxes
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.InteractableComponent
@@ -183,31 +184,28 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     }
 
     private fun buildCar() {
-        val body = mat(0.16f, 0.36f, 0.72f)
         val trim = mat(0.08f, 0.08f, 0.10f)
         val c = cab
-        val hw = c.halfWidth.toFloat()
-        val len = c.length.toFloat()
-        val belt = c.beltline.toFloat()
-        // Lower body: everything below the window line.
-        car.addChild(
-            box(Vector3(hw * 2, belt - 0.25f, len), body).also {
-                it.place(Vector3(0f, 0.25f + (belt - 0.25f) / 2, 0f))
-            },
+        val mats = mapOf(
+            com.heartlinmachado.sightline.core.LookPart.BODY to mat(0.16f, 0.36f, 0.72f),
+            com.heartlinmachado.sightline.core.LookPart.INTERIOR to mat(0.17f, 0.17f, 0.19f),
+            com.heartlinmachado.sightline.core.LookPart.DASHBOARD to mat(0.26f, 0.26f, 0.28f),
+            com.heartlinmachado.sightline.core.LookPart.DOOR_TRIM to mat(0.42f, 0.42f, 0.44f),
+            com.heartlinmachado.sightline.core.LookPart.WHEEL_RIM to mat(0.05f, 0.05f, 0.06f),
+            com.heartlinmachado.sightline.core.LookPart.HEADLINER to mat(0.78f, 0.77f, 0.74f),
+            com.heartlinmachado.sightline.core.LookPart.TYRE to mat(0.06f, 0.06f, 0.06f),
+            com.heartlinmachado.sightline.core.LookPart.LIGHT to mat(0.95f, 0.93f, 0.80f),
         )
+        // Body, cabin and bonnet: shaped in core so they hide nothing the maths doesn't (CarLookTest).
+        for (b in c.lookBoxes()) car.addChild(lookBox(b, mats.getValue(b.part)))
         // Pillars: the exact flat strips the visibility maths uses, so what you see is what it counts.
         car.addChild(flatPanel(c.leftPillarQuad(), trim))
         car.addChild(flatPanel(c.rightPillarQuad(), trim))
-        val lt = c.leftPillarTop
-        val roofFront = lt.z
+        // Rear pillars so the cabin reads as a car from outside. They sit behind the driver,
+        // further round than the answers look (the maths calls that "behind you").
+        val hw = c.halfWidth.toFloat()
+        val belt = c.beltline.toFloat()
         val roofBack = c.rearOfCabin
-        val roofLen = (roofFront - roofBack).toFloat()
-        car.addChild(
-            box(Vector3(hw * 2, 0.05f, roofLen), body).also {
-                it.place(Vector3(0f, c.roofHeight.toFloat(), -((roofFront + roofBack) / 2).toFloat()))
-            },
-        )
-        // Rear pillars so the cabin reads as a car from outside.
         for (x in listOf(-hw + 0.05f, hw - 0.05f)) {
             car.addChild(
                 beam(Vector3(x, belt, -roofBack.toFloat()), Vector3(x, c.roofHeight.toFloat(), -roofBack.toFloat()), 0.14f, trim),
@@ -216,6 +214,16 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         // Wing mirrors, the same panels the maths uses.
         car.addChild(flatPanel(c.leftMirror, trim, thickness = 0.06f))
         car.addChild(flatPanel(c.rightMirror, trim, thickness = 0.06f))
+    }
+
+    /** A core [LookBox] (car frame) as a scene box. Flipping z flips handedness, so the third axis is rebuilt. */
+    private fun lookBox(b: com.heartlinmachado.sightline.core.LookBox, m: UnlitMaterial): Entity {
+        fun axis(v: Vec3) = Vector3(v.x.toFloat(), v.y.toFloat(), (-v.z).toFloat())
+        val xa = axis(b.ax)
+        val ya = axis(b.ay)
+        val za = Vector3(xa.y * ya.z - xa.z * ya.y, xa.z * ya.x - xa.x * ya.z, xa.x * ya.y - xa.y * ya.x)
+        val size = Vector3((b.half.x * 2).toFloat(), (b.half.y * 2).toFloat(), (b.half.z * 2).toFloat())
+        return box(size, m).also { it.place(b.centre.toScene(), quatFromBasis(xa, ya, za)) }
     }
 
     /** A thin box covering the flat four-cornered panel [q] (car frame), [thickness] deep. */
