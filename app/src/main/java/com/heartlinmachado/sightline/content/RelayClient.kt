@@ -34,12 +34,15 @@ object RelayClient {
         return (post("/transcribe", body)["text"] as? String).orEmpty()
     }
 
+    private const val UNREACHABLE =
+        "Sightline can't reach its story reader right now. Check the headset's internet connection and try again, or tap one of the examples: they work offline."
+
     private suspend fun post(path: String, body: String): Map<*, *> =
         withContext(Dispatchers.IO) {
             val conn = try {
                 (URL(BuildConfig.RELAY_URL.trimEnd('/') + path).openConnection() as HttpURLConnection)
             } catch (e: IOException) {
-                throw RelayException("The relay address ${BuildConfig.RELAY_URL} isn't valid.")
+                throw RelayException(UNREACHABLE)
             }
             try {
                 conn.requestMethod = "POST"
@@ -58,7 +61,7 @@ object RelayClient {
                 }
                 json ?: throw RelayException("The relay sent back something unreadable.")
             } catch (e: IOException) {
-                throw RelayException("Can't reach the Sightline relay at ${BuildConfig.RELAY_URL}. Is it running?")
+                throw RelayException(UNREACHABLE)
             } finally {
                 conn.disconnect()
             }

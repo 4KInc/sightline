@@ -266,7 +266,16 @@ fun HomeStage() {
             val parts = dbg.split(":")
             kotlinx.coroutines.delay(1500)
             if (parts[0] == "STORY") {
-                autoStory = EXAMPLE_STORIES[(parts.getOrNull(1)?.toIntOrNull() ?: 0) % EXAMPLE_STORIES.size]
+                // STORY:n sends bundled example n; STORY:n:edit adds a word so it goes to the relay instead.
+                val ex = loadExamples(context)
+                if (ex.isNotEmpty()) {
+                    val story = ex[(parts.getOrNull(1)?.toIntOrNull() ?: 0) % ex.size].story
+                    autoStory = if (parts.getOrNull(2) == "edit") "$story Scary." else story
+                    ViewMode.values().firstOrNull { it.name == parts.getOrNull(3) }?.let { m ->
+                        kotlinx.coroutines.delay(2500); enter(m)
+                        parts.getOrNull(4)?.toDoubleOrNull()?.let { t = it; playing = false }
+                    }
+                }
                 return@LaunchedEffect
             }
             if (parts[0] == "FORM") {
@@ -597,7 +606,9 @@ private fun ControlPanel(
             else -> "No table found, so it's floating in front of you. Pinch and drag it to move it."
         }
         val who = if (kind == RoadUserKind.PEDESTRIAN) "the person on foot" else "the cyclist"
-        Text(summary ?: "Example: a cyclist from your left at a four-way stop", fontSize = 22.sp)
+        Text(summary ?: "Example: a cyclist from your left at a crossroads", fontSize = 22.sp)
+        // Kept near the top so a long panel can never push it out of sight.
+        Text("Estimated from your description. Not a record of what happened or of who was at fault.", fontSize = 14.sp)
 
         if (replay == null) {
             Text("These two paths never cross, so there is nothing to replay. Change the details on the left.")
@@ -644,7 +655,6 @@ private fun ControlPanel(
             Text(placement, fontSize = 16.sp, modifier = Modifier.weight(1f))
             if (!searching && spotSource != TableSpot.Source.TABLE) Button(onClick = onFindTable) { Text("Find my table") }
         }
-        Text("Estimated from your description. Not a record of what happened or of who was at fault.", fontSize = 14.sp)
     }
 }
 

@@ -76,3 +76,16 @@ d20  LEFT CYCLIST ONCOMING                          NO_STOP   0.15 s  in view   
 ```
 
 What changed from Phase 0: stopped cars now set off from the stop line (d01 and d18 go from hidden or near-hidden to in view; d06 and c11 now get 0.65 s behind the right pillar as the car pulls away). d04's parked van hides the cyclist for 1.2 s, and hid the car from them. d05 "rolled" now drives at the rolling estimate and the pedestrian is behind the left pillar for 4.2 s. Several verdicts depend on the guessed speeds, and the app now says so instead of presenting one answer as certain.
+
+### Phase 4: three examples, each a different verdict
+
+Did, tests first (`ExamplesTest` checks the bundled forms give three different verdicts):
+- Three examples, with stories written to match the brief: a cyclist from the left at a crossroads (left windscreen pillar, 4.7 s), a cyclist from the right behind a van parked on the corner (the van, 1.2 s, and it hid the car from them), and a man on foot crossing from the left (in view for 5.7 of 5.7 s). Each got the expected verdict on the first try, so no story was changed.
+- The forms in `app/src/main/assets/examples.json` are real story-reader responses, saved from the local relay on 2026-12-27, not hand-written. They're used only when the example text is sent unedited; edited text goes to the relay. Verdicts are always worked out on the headset.
+- One tap per example on the first screen ("Bike from the left", "Bike behind a van", "Walker from the left"). These replace the old Example button that only filled in the text.
+- When the relay can't be reached, the app now shows a plain message with no address: "Sightline can't reach its story reader right now. Check the headset's internet connection and try again, or tap one of the examples: they work offline."
+- Moved the "Estimated from your description…" notice to just under the title. In the walker example the panel overflowed and cut it off the bottom.
+
+Seen in the emulator with airplane mode on: all three examples built their scenes offline, and the edited story showed the plain error. The full flow for each example is in `docs/screenshots/` (table, driver's-seat moment, and the cyclist's seat for the van).
+
+Problem left for Phase 7: in the table view the lower "change one thing" box is still clipped at the bottom of the panel.
