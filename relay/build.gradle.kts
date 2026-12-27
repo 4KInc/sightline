@@ -24,7 +24,7 @@ application {
     mainClass.set("com.heartlinmachado.sightline.relay.ServerKt")
 }
 
-// ./gradlew :relay:eval  runs the 20 test stories through the model and scores them.
+// ./gradlew :relay:eval  runs the test stories through the model and scores them.
 tasks.register<JavaExec>("eval") {
     group = "verification"
     classpath = sourceSets["main"].runtimeClasspath

@@ -89,3 +89,11 @@ Did, tests first (`ExamplesTest` checks the bundled forms give three different v
 Seen in the emulator with airplane mode on: all three examples built their scenes offline, and the edited story showed the plain error. The full flow for each example is in `docs/screenshots/` (table, driver's-seat moment, and the cyclist's seat for the van).
 
 Problem left for Phase 7: in the table view the lower "change one thing" box is still clipped at the bottom of the panel.
+
+### Phase 5: relay and release
+
+- **Rate limiting by caller:** the relay used the first X-Forwarded-For entry, which any client can set. It now counts from the right (`callerFrom`, 6 tests in `CallerTest`, written alongside the change). Google's load balancer docs say it appends `CLIENT_IP,LOAD_BALANCER_IP` after whatever the client sent. I couldn't find a Cloud Run page that states the format for a service reached directly, so the number of trusted entries from the right is a setting, `SIGHTLINE_TRUSTED_PROXY_HOPS`. The default is 1 (Cloud Run reached directly); set it to 2 behind an external load balancer. Not checked against live Cloud Run headers.
+- **Release build:** stops with a clear message if `sightline.relayUrl` is missing, points at 10.0.2.2, localhost or 127.x, or isn't https. I ran all four cases and each one stopped. The hosted address built an unsigned APK.
+- **Signing:** read from `sightline.signing.*` in the untracked local.properties. No key was created. Documented in `docs/RELEASE.md`.
+- **Test stories:** added n21-n27 (stopped, rolled, no stop, parked van, hedge, parked cars, stopped then left) with expected answers. They were committed on their own before any model run. The story-count test goes from 20 to 27 for that reason.
+- **Eval:** now also grades `car_stop`, `street_object` and its side, counted separately so the scene score stays comparable. The real run scored 25 of 27 overall, 27 of 27 on the scene, and 23 of 25 on stop and object. The two misses are in `docs/EVAL.md`; expectations weren't changed after the run.

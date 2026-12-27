@@ -1,8 +1,13 @@
 import java.util.Properties
 
-// Relay address and optional token come from local.properties (not committed):
-//   sightline.relayUrl=http://10.0.2.2:8787
+// Relay address, token and release signing come from local.properties (not committed):
+//   sightline.relayUrl=http://10.0.2.2:8787        (release builds need the hosted https address)
 //   sightline.relayToken=...
+//   sightline.signing.storeFile=/path/to/release.keystore
+//   sightline.signing.storePassword=...
+//   sightline.signing.keyAlias=...
+//   sightline.signing.keyPassword=...
+// See docs/RELEASE.md.
 val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
@@ -30,8 +35,20 @@ android {
         buildConfigField("String", "RELAY_TOKEN", "\"${localProps.getProperty("sightline.relayToken", "")}\"")
     }
 
+    val signing = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        .associateWith { localProps.getProperty("sightline.signing.$it") }
+    if (signing.values.all { !it.isNullOrBlank() }) {
+        signingConfigs.create("release") {
+            storeFile = file(signing.getValue("storeFile")!!)
+            storePassword = signing.getValue("storePassword")
+            keyAlias = signing.getValue("keyAlias")
+            keyPassword = signing.getValue("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -49,6 +66,26 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+/** Why a relay address can't go in a release build, or null if it's fine. */
+fun releaseRelayProblem(url: String?): String? = when {
+    url.isNullOrBlank() -> "sightline.relayUrl is not set in local.properties."
+    "10.0.2.2" in url -> "sightline.relayUrl points at the emulator's host ($url)."
+    Regex("""//(localhost|127\.|0\.0\.0\.0|\[::1])""").containsMatchIn(url) -> "sightline.relayUrl points at this computer ($url)."
+    !url.startsWith("https://") -> "sightline.relayUrl must use https:// ($url)."
+    else -> null
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        releaseRelayProblem(localProps.getProperty("sightline.relayUrl"))?.let {
+            throw GradleException("Release build stopped: $it Set it to the hosted relay's https address. See docs/RELEASE.md.")
+        }
+        if (android.signingConfigs.findByName("release") == null) {
+            logger.warn("No sightline.signing.* settings in local.properties: the release APK will be unsigned. See docs/RELEASE.md.")
+        }
     }
 }
 
