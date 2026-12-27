@@ -15,7 +15,15 @@ data class Frame(
     val bearingLeftDeg: Double,
 )
 
-data class Replay(val scenario: Scenario, val frames: List<Frame>, val conflict: Conflict) {
+data class Replay(
+    val scenario: Scenario,
+    val frames: List<Frame>,
+    val conflict: Conflict,
+    /** The replay ends this many seconds before the meeting moment. */
+    val stopShortBy: Double = 0.4,
+    /** Seconds the car set off later than in the story. */
+    val carDelay: Double = 0.0,
+) {
     val dt: Double get() = if (frames.size > 1) frames[1].t - frames[0].t else 0.0
 
     /** Total seconds the other road user was mostly hidden from the driver. */
@@ -50,6 +58,8 @@ fun buildReplay(
     seconds: Double = 6.0,
     dt: Double = 0.05,
     stopShortBy: Double = 0.4,
+    /** Seconds the car sets off later than in the story (for "what if you'd waited"). */
+    carDelay: Double = 0.0,
 ): Replay? {
     val carPath = FourWayStop.carPath(sc.yourMovement)
     val otherPath = FourWayStop.otherPath(sc.otherApproach)
@@ -66,7 +76,7 @@ fun buildReplay(
     val end = seconds - stopShortBy
     while (t <= end + 1e-9) {
         val toGo = seconds - t
-        val car = carPath.poseAt(conflict.carS - vc * toGo)
+        val car = carPath.poseAt(conflict.carS - vc * (toGo + carDelay))
         val other = otherPath.poseAt(conflict.otherS - vo * toGo)
         val eye = car.toWorld(eyeLocal)
         val blockers = blockersLocal.map { q -> q.map(car::toWorld) }
@@ -89,7 +99,7 @@ fun buildReplay(
         )
         t += dt
     }
-    return Replay(sc, frames, conflict)
+    return Replay(sc, frames, conflict, stopShortBy, carDelay)
 }
 
 /**
@@ -150,4 +160,44 @@ fun leanToSee(
         }
     }
     return null
+}
+
+/** One thing to change about the story and replay. */
+enum class Change { AS_TOLD, LEAN, WAIT }
+
+/** How a replay turned out, for comparing the story with one change. */
+data class Outcome(
+    val secondsHidden: Double,
+    /**
+     * Seconds before the meeting moment that they came into view and stayed in view,
+     * or null if they were still hidden at the end.
+     */
+    val inViewFor: Double?,
+    /** How far short of the crossing point the car still was when they reached it, metres. */
+    val carShortByM: Double,
+)
+
+fun Replay.outcome(threshold: Double = Replay.HIDDEN_BELOW): Outcome {
+    var firstOfLastRun: Frame? = null
+    for (f in frames) {
+        if (f.driverSees >= threshold) { if (firstOfLastRun == null) firstOfLastRun = f } else firstOfLastRun = null
+    }
+    val end = frames.last()
+    val meetT = end.t + stopShortBy
+    val shortBy = (scenario.yourSpeedKmh / 3.6) * carDelay
+    return Outcome(
+        secondsHidden = secondsHidden(threshold),
+        inViewFor = firstOfLastRun?.let { meetT - it.t },
+        carShortByM = shortBy,
+    )
+}
+
+/**
+ * The story replayed with one [change]: leaning by [lean] the whole way (the smallest lean
+ * that showed them at the hidden moment), or setting off [waitSeconds] later.
+ */
+fun replayWith(sc: Scenario, change: Change, lean: LeanHint?, waitSeconds: Double = 1.0): Replay? = when (change) {
+    Change.AS_TOLD -> buildReplay(sc)
+    Change.LEAN -> lean?.takeIf { it.cm > 0 }?.let { buildReplay(sc.copy(driverLean = it.direction.local * (it.cm / 100.0))) }
+    Change.WAIT -> buildReplay(sc, carDelay = waitSeconds)
 }

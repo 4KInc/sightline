@@ -41,6 +41,21 @@ Work in progress for the Build with AI - PICO Space Program (PICO Spatial SDK 6.
   headset has not been tried yet.
 - The fade was checked with a slowed debug setting (`sightline_fade_ms`).
 
+## Change one thing
+
+- In the table view, "Change one thing" replays the same near miss with one difference and
+  compares it with the story as told:
+  - **Lean N cm**: the driver leans by the smallest amount that showed the other road user
+    at the hidden moment, for the whole approach.
+  - **Wait 1 s**: the car sets off one second later.
+- The comparison is "in view N s before you met": how long before the meeting moment they came
+  into view and stayed in view. In the built-in example: as told, 1.3 s; leaning 5 cm toward
+  the middle, 4.0 s; waiting 1 s, 4.8 s, with the car still about 10 m back when the cyclist
+  reaches its path.
+- These come from the same estimated scene and line-of-sight model. They are not a prediction
+  of what would really have happened. Checked by core tests and by tapping each option in the
+  emulator.
+
 ## Honesty notes
 
 - The car's shape (pillar position and width, eye height) is an estimate for a generic

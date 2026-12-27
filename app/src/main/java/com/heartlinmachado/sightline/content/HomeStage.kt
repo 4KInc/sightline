@@ -32,6 +32,10 @@ import com.heartlinmachado.sightline.core.driverSeesFrom
 import com.heartlinmachado.sightline.core.LeanHint
 import com.heartlinmachado.sightline.core.hiddenMomentIndex
 import com.heartlinmachado.sightline.core.leanToSee
+import com.heartlinmachado.sightline.core.Change
+import com.heartlinmachado.sightline.core.Outcome
+import com.heartlinmachado.sightline.core.outcome
+import com.heartlinmachado.sightline.core.replayWith
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Vector3
@@ -85,7 +89,18 @@ fun HomeStage() {
     var fromStory by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
     var storyText by remember { mutableStateOf("") }
-    val replay: Replay? = remember(scenario) { buildReplay(scenario) }
+    // The story as told, and the same story with one thing changed.
+    val told: Replay? = remember(scenario) { buildReplay(scenario) }
+    val hint: LeanHint? = remember(told) {
+        told?.let { r -> r.hiddenMomentIndex()?.let { leanToSee(r.scenario, r.frames[it]) } }
+    }
+    var change by remember { mutableStateOf(Change.AS_TOLD) }
+    LaunchedEffect(scenario) { change = Change.AS_TOLD }
+    val replay: Replay? = remember(scenario, change, hint) {
+        if (change == Change.AS_TOLD) told else replayWith(scenario, change, hint) ?: told
+    }
+    val toldOutcome = remember(told) { told?.outcome() }
+    val outcome = remember(replay) { replay?.outcome() }
     var t by remember { mutableDoubleStateOf(0.0) }
     var playing by remember { mutableStateOf(true) }
     var mode by remember { mutableStateOf(ViewMode.TABLE) }
@@ -101,9 +116,6 @@ fun HomeStage() {
     var switching by remember { mutableStateOf(false) }
     // The moment the pillar hid them, and the smallest lean that would have shown them.
     val hiddenIdx = remember(replay) { replay?.hiddenMomentIndex() }
-    val hint: LeanHint? = remember(replay) {
-        replay?.let { r -> hiddenIdx?.let { leanToSee(r.scenario, r.frames[it]) } }
-    }
     var leanCm by remember { mutableStateOf(0) }
     var revealedCm by remember { mutableStateOf<Int?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -416,6 +428,10 @@ fun HomeStage() {
                     revealedCm = revealedCm,
                     hint = hint,
                     onHiddenMoment = { goToHiddenMoment() },
+                    change = change,
+                    toldOutcome = toldOutcome,
+                    outcome = outcome,
+                    onChange = { c -> if (c != change) { change = c; t = 0.0; playing = true; revealedCm = null } },
                 )
             }
         },
@@ -501,6 +517,10 @@ private fun ControlPanel(
     revealedCm: Int?,
     hint: LeanHint?,
     onHiddenMoment: () -> Unit,
+    change: Change,
+    toldOutcome: Outcome?,
+    outcome: Outcome?,
+    onChange: (Change) -> Unit,
 ) {
     Column(
         modifier = Modifier.width(520.dp).background(PanelColor, RoundedCornerShape(28.dp)).padding(24.dp),
@@ -535,7 +555,10 @@ private fun ControlPanel(
             Button(onClick = onPlay) { Text(if (playing) "Pause" else "Play") }
             Button(onClick = onRestart) { Text("Replay") }
         }
-        Text("%.1f s before you would have met".format(end + 0.4 - t))
+        Text(
+            if (change == Change.WAIT) "%.1f s before they reached your path".format(end + replay.stopShortBy - t)
+            else "%.1f s before you would have met".format(end + replay.stopShortBy - t),
+        )
         Slider(
             value = t.toFloat(),
             onValueChange = onScrub,
@@ -548,13 +571,14 @@ private fun ControlPanel(
             else "You can see $pct% of $who",
             fontSize = 20.sp,
         )
-        if (mode != ViewMode.DRIVER) {
+        if (mode == ViewMode.OTHER) {
             Text("${who.replaceFirstChar { it.uppercase() }} could see your car the whole time.")
             Text(
                 "Hidden for %.1f of the last %.1f seconds."
                     .format(replay.secondsHidden(), end),
             )
         }
+        if (mode == ViewMode.TABLE) ChangeBox(who, change, hint, toldOutcome, outcome, onChange)
         if (mode == ViewMode.TABLE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(placement, fontSize = 16.sp, modifier = Modifier.weight(1f))
             if (!searching && spotSource != TableSpot.Source.TABLE) Button(onClick = onFindTable) { Text("Find my table") }
@@ -605,3 +629,52 @@ private fun LeanBox(
 }
 
 private val LeanColor = androidx.compose.ui.graphics.Color(0x33FFB020)
+
+private fun inViewText(o: Outcome?, whenMet: String): String = when {
+    o == null -> "the paths never cross."
+    o.inViewFor == null -> "still hidden at the last moment."
+    else -> "in view %.1f s before $whenMet.".format(o.inViewFor)
+}
+
+/** Replay the same story with one thing done differently, and compare. */
+@Composable
+private fun ChangeBox(
+    who: String,
+    change: Change,
+    hint: LeanHint?,
+    told: Outcome?,
+    now: Outcome?,
+    onChange: (Change) -> Unit,
+) {
+    val canLean = hint != null && hint.cm > 0
+    Column(
+        modifier = Modifier.fillMaxWidth().background(ChangeColor, RoundedCornerShape(18.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val options = listOfNotNull(
+                Change.AS_TOLD to "As told",
+                if (canLean) Change.LEAN to "Lean ${hint!!.cm} cm" else null,
+                Change.WAIT to "Wait 1 s",
+            )
+            for ((c, label) in options) {
+                Button(onClick = { onChange(c) }) { Text(if (c == change) "• $label" else label) }
+            }
+        }
+        Text("As told, ${who} came " + inViewText(told, "you met"), fontSize = 16.sp)
+        when (change) {
+            Change.AS_TOLD -> Text("Change one thing and replay the same moment.", fontSize = 16.sp)
+            Change.LEAN -> Text(
+                "Leaning ${hint?.cm} cm ${hint?.direction?.label} the whole way: " + inViewText(now, "you met"),
+                fontSize = 16.sp,
+            )
+            Change.WAIT -> Text(
+                "Setting off 1 s later: " + inViewText(now, "they reached your path") +
+                    " You'd still be about %.0f m back.".format(now?.carShortByM ?: 0.0),
+                fontSize = 16.sp,
+            )
+        }
+    }
+}
+
+private val ChangeColor = androidx.compose.ui.graphics.Color(0x2233AAFF)
