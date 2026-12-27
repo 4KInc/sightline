@@ -108,8 +108,13 @@ const val DEFAULT_CAR_STRAIGHT_KMH = 36.0
 const val DEFAULT_CAR_TURNING_KMH = 20.0
 const val DEFAULT_CYCLIST_KMH = 15.0
 const val DEFAULT_PEDESTRIAN_KMH = 5.0
-/** Speed of a car rolling through a stop without stopping, km/h. An estimate. */
-const val DEFAULT_CAR_ROLLING_KMH = 12.0
+/**
+ * Speed of a car rolling through a stop without stopping, km/h: 1.38 m/s, the median speed at the
+ * stop sign of the "rolling stop" group (957 of 2,909 vehicles) in Wen, Fu, Fu, Keung and Zhong,
+ * "Driver Behavior Classification at Stop-Controlled Intersections Using Video-Based Trajectory
+ * Data", Sustainability 13(3), 1404 (2021), Table 4. doi:10.3390/su13031404
+ */
+const val DEFAULT_CAR_ROLLING_KMH = 1.38 * 3.6
 
 /**
  * Where the cyclist or pedestrian came from relative to the car, given where the teller

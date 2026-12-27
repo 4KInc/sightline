@@ -135,3 +135,10 @@ Checked: core 76 tests and relay 10 tests pass, the debug app builds, and the re
 - Verdict worked out from that form: the left windscreen pillar hid the cyclist for 5.0 s (visible for 0.65 of the last 5.65 s). New test `firstStatesBothSpeedsSoThereIsNoSweep`.
 - The README says the example speeds were chosen to show the effect.
 - Seen in the emulator: the headline with no sweep line, and the speeds shown as stated, not as guesses (`docs/screenshots/ex0-table.png`, `ex0-driver.png`).
+
+### 2. Where the rolled-stop speed comes from
+
+- The old default (`DEFAULT_CAR_ROLLING_KMH` = 12 km/h) was set in Phase 1, before verdicts existed, but no source was behind it; the code just called it an estimate.
+- Replaced, without looking at verdicts first, with 1.38 m/s (4.97 km/h): the median speed at the stop sign of the "rolling stop" group (957 of 2,909 vehicles at five Montreal stop-controlled intersections) in Wen, Fu, Fu, Keung and Zhong, "Driver Behavior Classification at Stop-Controlled Intersections Using Video-Based Trajectory Data", *Sustainability* 13(3), 1404 (2021), Table 4, doi:10.3390/su13031404. The figure was checked against the article's own table.
+- What changed, accepted as is: d05 (rolled through the stop, walker from the left) went from "left pillar, 4.20 s, 4 of 9 the same" to "in view, 8 of 9 the same". n22 stays in view. No other story changed.
+- Limitation: the replay holds a rolled car at that speed through the crossing, while real drivers speed up again after the line.
