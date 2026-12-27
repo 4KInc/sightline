@@ -159,3 +159,16 @@ Checked: core 76 tests and relay 10 tests pass, the debug app builds, and the re
   - from the right: panels at 15° and 45° left, cyclist visible on the right
   - oncoming: panels at 43° and 73° left, cyclist ahead visible
 - The panel width (0.62 m for 520 dp) is estimated from screenshots, not read from the SDK. Later frames weren't screenshotted, since entering the seat always jumps to the moment. The unit tests cover every frame. The cyclist's-seat panels are unchanged. The lean screenshots were retaken with the panels moved.
+
+### 5. Frame time
+
+- Debug builds now record the gap between `withFrameNanos` calls per view (not while the seat change fades) and log the median and 95th percentile under the `SightlineFrames` tag every 5 seconds. The maths is in `core/FrameGaps.kt`, with tests in `FrameGapsTest` (core tests 86 -> 88).
+- Measured on the PICO emulator on a Mac, first example, a fresh launch per view, last log line after 45 s:
+
+| View | Frames | Median | 95th percentile |
+|---|---|---|---|
+| Table | 2,305 | 16.67 ms | 16.67 ms |
+| Driver's seat | 2,173 | 16.67 ms | 16.67 ms |
+| Cyclist's seat | 2,172 | 16.67 ms | 16.67 ms |
+
+- What this shows: the per-frame work (moving the scene, sight-line checks) keeps up with the emulator's 60 frames a second in every view. It is not headset render time, and the emulator caps at 60 Hz, so it can't show headroom. It hasn't been measured on a headset.

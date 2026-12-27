@@ -341,11 +341,24 @@ fun HomeStage() {
     }
 
     // Per-frame: advance time, move the world, work out what the driver sees right now.
+    // Debug builds log frame times per view: the gaps between withFrameNanos calls.
+    val frameGaps = remember { mutableMapOf<ViewMode, com.heartlinmachado.sightline.core.FrameGaps>() }
+    var lastGapLog by remember { mutableStateOf(0L) }
     LaunchedEffect(replay) {
         var last = 0L
         while (isActive) {
             withFrameNanos { now ->
                 val dt = if (last == 0L) 0.0 else (now - last) / 1e9
+                if (com.heartlinmachado.sightline.BuildConfig.DEBUG && last != 0L && !switching) {
+                    frameGaps.getOrPut(mode) { com.heartlinmachado.sightline.core.FrameGaps() }.addNanos(now - last)
+                    if (now - lastGapLog > 5_000_000_000L) {
+                        lastGapLog = now
+                        for ((m, g) in frameGaps) android.util.Log.i(
+                            "SightlineFrames",
+                            "$m n=${g.count} median=${"%.2f".format(g.percentileMs(50.0))}ms p95=${"%.2f".format(g.percentileMs(95.0))}ms",
+                        )
+                    }
+                }
                 last = now
                 val r = replay ?: return@withFrameNanos
                 val endT = r.frames.last().t
