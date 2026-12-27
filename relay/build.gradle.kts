@@ -17,6 +17,7 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     implementation("com.anthropic:anthropic-java:3.27.0")
+    testImplementation(libs.junit)
 }
 
 application {

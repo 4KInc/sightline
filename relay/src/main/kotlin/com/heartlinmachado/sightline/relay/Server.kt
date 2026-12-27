@@ -12,12 +12,19 @@ import java.util.concurrent.Executors
  * Stories are passed straight to the model and never written to disk or logs.
  *
  * Env: ANTHROPIC_API_KEY (or another SDK credential), SIGHTLINE_RELAY_TOKEN (optional shared
- * secret the app sends as X-Sightline-Token), HOST (default 127.0.0.1), PORT (default 8787).
+ * secret the app sends as X-Sightline-Token), HOST (default 127.0.0.1), PORT (default 8787),
+ * SIGHTLINE_DAILY_CAP (stories per day for this instance, default 300),
+ * SIGHTLINE_PER_MINUTE (stories per minute per caller, default 6).
+ * The token ships inside the app, so it only keeps out casual traffic; the caps bound the cost.
  */
 fun main() {
     val host = System.getenv("HOST") ?: "127.0.0.1"
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8787
     val token = System.getenv("SIGHTLINE_RELAY_TOKEN")?.takeIf { it.isNotBlank() }
+    val limits = Limits(
+        daily = System.getenv("SIGHTLINE_DAILY_CAP")?.toIntOrNull() ?: 300,
+        perMinute = System.getenv("SIGHTLINE_PER_MINUTE")?.toIntOrNull() ?: 6,
+    )
     val reader = StoryReader()
 
     val server = HttpServer.create(InetSocketAddress(host, port), 0)
@@ -29,6 +36,9 @@ fun main() {
             if (token != null && ex.requestHeaders.getFirst("X-Sightline-Token") != token) {
                 return@createContext reply(ex, 401, mapOf("error" to "Wrong or missing relay token."))
             }
+            val caller = ex.requestHeaders.getFirst("X-Forwarded-For")?.substringBefore(',')?.trim()
+                ?: ex.remoteAddress.address.hostAddress
+            limits.check(caller)?.let { return@createContext reply(ex, 429, mapOf("error" to it)) }
             val bytes = ex.requestBody.readNBytes(MAX_BODY + 1)
             if (bytes.size > MAX_BODY) return@createContext reply(ex, 413, mapOf("error" to "Story is too long."))
             val body = MiniJson.parse(bytes.toString(Charsets.UTF_8)) as? Map<*, *>
@@ -39,6 +49,9 @@ fun main() {
             reply(ex, 200, mapOf("form" to MiniJson.parse(form)))
         } catch (e: StoryReadException) {
             reply(ex, 502, mapOf("error" to e.message))
+        } catch (e: com.anthropic.errors.UnauthorizedException) {
+            System.err.println("story request failed: the Claude credential was refused")
+            reply(ex, 503, mapOf("error" to "The relay's Claude credential isn't working. The relay owner needs to fix it."))
         } catch (e: Exception) {
             System.err.println("story request failed: ${e.javaClass.simpleName}") // no story text in logs
             reply(ex, 500, mapOf("error" to "The relay couldn't read that story. Try again."))
@@ -46,6 +59,26 @@ fun main() {
     }
     server.start()
     println("Sightline relay on http://$host:$port (token ${if (token != null) "required" else "off"})")
+}
+
+/** Simple in-memory caps: one instance, so counts are per instance (deploy with max 1 instance). */
+class Limits(private val daily: Int, private val perMinute: Int, private val clock: () -> Long = System::currentTimeMillis) {
+    private var day = -1L
+    private var usedToday = 0
+    private val recent = HashMap<String, ArrayDeque<Long>>()
+
+    /** Returns an error message if this caller is over a limit, otherwise counts the request and returns null. */
+    @Synchronized fun check(caller: String): String? {
+        val now = clock()
+        val today = now / 86_400_000L
+        if (today != day) { day = today; usedToday = 0; recent.clear() }
+        if (usedToday >= daily) return "The relay has read its $daily stories for today. Try again tomorrow."
+        val q = recent.getOrPut(caller) { ArrayDeque() }
+        while (q.isNotEmpty() && now - q.first() >= 60_000L) q.removeFirst()
+        if (q.size >= perMinute) return "That's a lot of stories in a minute. Wait a moment and try again."
+        q.addLast(now); usedToday++
+        return null
+    }
 }
 
 private const val MAX_BODY = 8 * 1024
