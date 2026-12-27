@@ -151,6 +151,8 @@ fun HomeStage() {
     val momentNow by androidx.compose.runtime.rememberUpdatedState(hiddenIdx)
     var leanCm by remember { mutableStateOf(0) }
     var revealedCm by remember { mutableStateOf<Int?>(null) }
+    // Debug only: a life-size close-up of the cyclist or walker for screenshots (sightline_debug CLOSE:n:t).
+    var closeup by remember { mutableStateOf(false) }
     val reveal = remember { com.heartlinmachado.sightline.core.LeanReveal() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -334,6 +336,15 @@ fun HomeStage() {
                 }
                 return@LaunchedEffect
             }
+            if (parts[0] == "CLOSE") {
+                val ex = loadExamples(context)
+                if (ex.isNotEmpty()) autoStory = ex[(parts.getOrNull(1)?.toIntOrNull() ?: 0) % ex.size].story
+                kotlinx.coroutines.delay(3000)
+                closeup = true
+                t = parts.getOrNull(2)?.toDoubleOrNull() ?: 1.0
+                playing = false
+                return@LaunchedEffect
+            }
             if (parts[0] == "VOICE") { autoVoice = parts.getOrNull(1) ?: "/data/local/tmp/story.pcm"; return@LaunchedEffect }
             parts.getOrNull(1)?.toDoubleOrNull()?.let { t = it; playing = false }
             ViewMode.values().firstOrNull { it.name == parts[0] }?.let { enter(it) }
@@ -378,7 +389,8 @@ fun HomeStage() {
                 val before = liveSees
                 val i = (t / r.dt).toInt().coerceIn(0, r.frames.lastIndex)
                 val highlight = mode == ViewMode.DRIVER && !playing && momentVerdict?.kind == VerdictKind.IN_VIEW && i == hiddenIdx
-                val look = applyView(scene, r.scenario, f, mode, seat, spot, highlight) { headInAnchor() }
+                val look = if (closeup && mode == ViewMode.TABLE) applyCloseup(scene, f) { headInAnchor() }
+                else applyView(scene, r.scenario, f, mode, seat, spot, highlight) { headInAnchor() }
                 liveSees = look.first
                 liveCause = look.second
                 val head = headInAnchor()?.first
@@ -564,6 +576,22 @@ fun HomeStage() {
 private fun frameAt(r: Replay, t: Double): Frame {
     val i = (t / r.dt).toInt().coerceIn(0, r.frames.lastIndex)
     return r.frames[i]
+}
+
+/** Debug only: stand 3.2 m to the left of the cyclist or walker, life size, facing them. */
+private fun applyCloseup(scene: JunctionScene, f: Frame, head: () -> Pair<Vector3, Double>?): Pair<Double, HiddenBy?> {
+    val (h, yaw) = head() ?: (Vector3(0f, 1.6f, 0f) to 0.0)
+    val eyeCore = f.other.toWorld(Vec3(-3.2, 1.5, 0.4))
+    val d = f.other.position - eyeCore
+    val psi = yaw - headingToYaw(kotlin.math.atan2(d.x, d.z))
+    val e = rotateY(eyeCore.toScene(), psi)
+    scene.root.components[TransformComponent::class.java]?.apply {
+        setPosition(Vector3(h.x - e.x, h.y - e.y, h.z - e.z))
+        setQuaternion(yawQuat(psi))
+        setScaleVector(Vector3(1f))
+    }
+    scene.show(f, f.driverEye, f.driverSees)
+    return f.driverSees to f.hiddenBy
 }
 
 /**

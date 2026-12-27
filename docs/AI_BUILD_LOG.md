@@ -187,3 +187,10 @@ Checked: core 76 tests and relay 10 tests pass, the debug app builds, and the re
 **6b. Sounds and mute.** A soft whoosh when moving between the table and a seat, and a gentle two-note chime the first time a lean shows them. Both are made from scratch by `scripts/make_sounds.py` (no downloads), and listed in `docs/CREDITS.md`. A "Sound on / Sound off" button sits next to Play and Replay in every view, and the setting is remembered.
 - Checked in the emulator's audio log: the 0.45 s whoosh (19,845 samples) played at both seat changes, and the 0.9 s chime (39,690 samples) played when the lean revealed the cyclist.
 - With the setting saved as off, the button read "Sound off" and no whoosh played. The button itself wasn't tapped in the emulator (the command line can't tap 3D panels). Before and after: `docs/screenshots/polish-2-sound-*.png`.
+
+**6c. Cyclist and walker.**
+- The cyclist now has a red diamond-frame bike with spoked wheels, handlebars and a saddle. The rider leans to the bars, with arms, legs on the pedals, a face and a white helmet.
+- The walker is mid-stride with swinging arms, shoes, a face and hair. Both keep the orange jacket.
+- Everything stays within the space the visibility maths samples: up to about 1.75 m (the top sample is 1.70 m) and within the bike's 1.75 m length. The red see-through copy shown through the pillar uses the same shapes.
+- New debug-only view `sightline_debug CLOSE:n:t` stands you 3.2 m to the side of the cyclist or walker at life size, for screenshots.
+- Before and after (cyclist, then walker): `docs/screenshots/polish-3-figures-*.png`.

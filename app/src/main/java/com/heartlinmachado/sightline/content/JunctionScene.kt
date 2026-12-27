@@ -112,8 +112,14 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     init {
         buildRoad()
         buildCar()
-        val jacket = mat(1.0f, 0.62f, 0.05f)
-        val dark = mat(0.1f, 0.1f, 0.1f)
+        val figure = FigureMats(
+            jacket = mat(1.0f, 0.62f, 0.05f),
+            trousers = mat(0.16f, 0.18f, 0.24f),
+            skin = mat(0.86f, 0.68f, 0.55f),
+            helmet = mat(0.93f, 0.93f, 0.95f),
+            frame = mat(0.80f, 0.12f, 0.16f),
+            tyre = mat(0.07f, 0.07f, 0.08f),
+        )
         val see = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4(1f, 0.15f, 0.15f, 1f))
             setOpacity(0.55f)
@@ -121,8 +127,8 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             setDepthWrite(false)
         }
         for (k in RoadUserKind.entries) {
-            otherForms[k] = Entity().also { buildOther(it, k, jacket, dark); other.addChild(it) }
-            ghostForms[k] = Entity().also { buildOther(it, k, see, see); ghost.addChild(it) }
+            otherForms[k] = Entity().also { buildOther(it, k, figure); other.addChild(it) }
+            ghostForms[k] = Entity().also { buildOther(it, k, FigureMats(see, see, see, see, see, see)); ghost.addChild(it) }
         }
         applyKind()
         ghost.enabled = false
@@ -261,32 +267,84 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         for ((k, e) in ghostForms) e.enabled = k == kind
     }
 
-    private fun buildOther(other: Entity, otherKind: RoadUserKind, jacket: UnlitMaterial, dark: UnlitMaterial) {
+    /** Colours for one road user figure; the red see-through copy passes the same material for all. */
+    private class FigureMats(
+        val jacket: UnlitMaterial,
+        val trousers: UnlitMaterial,
+        val skin: UnlitMaterial,
+        val helmet: UnlitMaterial,
+        val frame: UnlitMaterial,
+        val tyre: UnlitMaterial,
+    )
+
+    /** A capsule from [a] to [b] (figure frame), [radius] thick. */
+    private fun limb(a: Vector3, b: Vector3, radius: Float, m: UnlitMaterial): Entity {
+        val d = Vector3(b.x - a.x, b.y - a.y, b.z - a.z)
+        val len = sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
+        return ModelEntity(MeshResource.createCapsule(height = len + 2 * radius, radius = radius), m).also {
+            it.place(Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), quatFromUp(d))
+        }
+    }
+
+    private fun ball(at: Vector3, radius: Float, m: UnlitMaterial): Entity =
+        ModelEntity(MeshResource.createSphere(radius = radius), m).also { it.place(at) }
+
+    /**
+     * The cyclist or walker, built from simple shapes inside the space the visibility maths samples
+     * (0.35 m up to just above eye height, along the bike's length). Forward is -z here.
+     */
+    private fun buildOther(other: Entity, otherKind: RoadUserKind, m: FigureMats) {
         if (otherKind == RoadUserKind.CYCLIST) {
-            for (z in listOf(-0.55f, 0.55f)) {
+            val rear = Vector3(0f, 0.34f, 0.55f)
+            val front = Vector3(0f, 0.34f, -0.55f)
+            for (axle in listOf(rear, front)) {
                 other.addChild(
-                    ModelEntity(MeshResource.createCylinder(radius = 0.34f, height = 0.05f), dark).also {
-                        it.place(Vector3(0f, 0.34f, z), Quat(0f, 0f, 0.7071068f, 0.7071068f))
+                    ModelEntity(MeshResource.createCylinder(radius = 0.34f, height = 0.04f), m.tyre).also {
+                        it.place(axle, Quat(0f, 0f, 0.7071068f, 0.7071068f))
+                    },
+                )
+                other.addChild(
+                    ModelEntity(MeshResource.createCylinder(radius = 0.27f, height = 0.05f), m.helmet).also {
+                        it.place(axle, Quat(0f, 0f, 0.7071068f, 0.7071068f))
                     },
                 )
             }
-            other.addChild(beam(Vector3(0f, 0.34f, 0.55f), Vector3(0f, 0.95f, 0.1f), 0.05f, dark))
-            other.addChild(beam(Vector3(0f, 0.34f, -0.55f), Vector3(0f, 0.95f, 0.1f), 0.05f, dark))
-        }
-        val hip = if (otherKind == RoadUserKind.CYCLIST) 1.0f else 0.9f
-        other.addChild(
-            ModelEntity(MeshResource.createCapsule(height = 0.75f, radius = 0.2f), jacket).also {
-                it.place(Vector3(0f, hip + 0.3f, 0f))
-            },
-        )
-        other.addChild(
-            ModelEntity(MeshResource.createSphere(radius = 0.13f), jacket).also {
-                it.place(Vector3(0f, otherKind.eyeHeight.toFloat() + 0.05f, 0f))
-            },
-        )
-        if (otherKind == RoadUserKind.PEDESTRIAN) {
-            other.addChild(beam(Vector3(-0.1f, 0f, 0f), Vector3(-0.1f, 0.9f, 0f), 0.12f, dark))
-            other.addChild(beam(Vector3(0.1f, 0f, 0f), Vector3(0.1f, 0.9f, 0f), 0.12f, dark))
+            val bb = Vector3(0f, 0.32f, 0.02f)
+            val seat = Vector3(0f, 0.92f, 0.18f)
+            val head = Vector3(0f, 0.86f, -0.40f)
+            for ((a, b) in listOf(bb to seat, bb to head, seat to head, bb to rear, seat to rear, head to front)) {
+                other.addChild(limb(a, b, 0.025f, m.frame))
+            }
+            val bar = Vector3(0f, 1.02f, -0.46f)
+            other.addChild(limb(head, bar, 0.02f, m.frame))
+            other.addChild(limb(Vector3(-0.22f, 1.02f, -0.46f), Vector3(0.22f, 1.02f, -0.46f), 0.018f, m.tyre))
+            other.addChild(limb(Vector3(-0.05f, 0.95f, 0.26f), Vector3(0.05f, 0.95f, 0.10f), 0.04f, m.tyre)) // saddle
+            // Rider, leaning forward to the bars.
+            val hip = Vector3(0f, 1.00f, 0.16f)
+            val shoulder = Vector3(0f, 1.42f, -0.16f)
+            other.addChild(limb(hip, shoulder, 0.14f, m.jacket))
+            for (side in listOf(-1f, 1f)) {
+                other.addChild(limb(Vector3(side * 0.19f, 1.40f, -0.16f), Vector3(side * 0.21f, 1.03f, -0.44f), 0.045f, m.jacket))
+                val knee = Vector3(side * 0.11f, 0.70f, if (side < 0) -0.16f else -0.02f)
+                val foot = Vector3(side * 0.11f, if (side < 0) 0.42f else 0.24f, if (side < 0) -0.06f else 0.10f)
+                other.addChild(limb(Vector3(side * 0.10f, 0.98f, 0.14f), knee, 0.065f, m.trousers))
+                other.addChild(limb(knee, foot, 0.05f, m.trousers))
+            }
+            other.addChild(ball(Vector3(0f, 1.58f, -0.30f), 0.11f, m.skin))
+            other.addChild(ball(Vector3(0f, 1.63f, -0.28f), 0.13f, m.helmet))
+        } else {
+            val hip = Vector3(0f, 0.92f, 0f)
+            val shoulder = Vector3(0f, 1.40f, 0f)
+            other.addChild(limb(hip, shoulder, 0.14f, m.jacket))
+            for (side in listOf(-1f, 1f)) {
+                // Mid-stride: one leg forward, the other back; arms swing the other way.
+                val step = if (side < 0) -0.22f else 0.22f
+                other.addChild(limb(Vector3(side * 0.10f, 0.92f, 0f), Vector3(side * 0.10f, 0.05f, step), 0.07f, m.trousers))
+                other.addChild(limb(Vector3(side * 0.10f, 0.03f, step - 0.06f), Vector3(side * 0.10f, 0.03f, step + 0.08f), 0.04f, m.tyre))
+                other.addChild(limb(Vector3(side * 0.21f, 1.38f, 0f), Vector3(side * 0.24f, 0.88f, -step * 0.7f), 0.045f, m.jacket))
+            }
+            other.addChild(ball(Vector3(0f, 1.60f, 0f), 0.11f, m.skin))
+            other.addChild(ball(Vector3(0f, 1.66f, 0.02f), 0.09f, m.trousers)) // hair
         }
     }
 
