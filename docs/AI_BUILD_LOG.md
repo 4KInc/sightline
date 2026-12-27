@@ -207,3 +207,38 @@ It also checks that nothing but road and lines sits on the road, and that the ta
 
 - **Not counted by the maths:** the stop-sign post (6 cm wide, 2.1 m tall) on the driver's corner, from Phase 1. It is drawn but not counted.
 - **Seen in the emulator:** the table, the driver's seat and the cyclist's seat, before and after (`docs/screenshots/polish-4-street-*.png`). At first the corner grass filled the whole 80 m square at the table and covered the room, so the table now shows only 15 m of it.
+
+
+### 7. Story table now
+
+Every test story, run through the current code (`StoryReportTest`, written to `core/build/reports/story-report.txt`). The only change since the Phase 3 table is d05, from item 2. The bundled examples, worked out from their saved forms: bike from the left, left pillar 5.0 s (speeds stated, so no sweep); bike behind a van, the van 1.2 s; walker from the left, in view for 5.65 of 5.65 s.
+
+| Story | Scene | Stop | Verdict | Longest hidden | Speed sweep | Changed since Phase 3 |
+|---|---|---|---|---|---|---|
+| d01 | straight cyclist from left | stopped | in view | 0.00 s | 9 of 9 same |  |
+| d02 | left cyclist oncoming | no stop | in view | 0.15 s | 9 of 9 same |  |
+| d03 | right cyclist same direction | no stop | in view | 0.00 s | 7 of 9 same (in view 7, behind you 2) |  |
+| d04 | straight cyclist from right + parked van | no stop | street: parked van | 1.20 s | 9 of 9 same |  |
+| d05 | straight pedestrian from left | rolled | in view | 0.15 s | 8 of 9 same (in view 8, hidden by car 1) | was left pillar 4.20 s (4 of 9); rolled-stop speed now from a published source |
+| d06 | straight cyclist from right | stopped | car: right pillar | 0.65 s | 7 of 9 same (hidden by car 7, in view 2) |  |
+| d07 | left cyclist oncoming | no stop | in view | 0.15 s | 9 of 9 same |  |
+| d08 | straight cyclist from left | no stop | car: left pillar | 4.70 s | 4 of 9 same (hidden by car 4, in view 5) |  |
+| c09 | left cyclist oncoming | no stop | in view | 0.15 s | 9 of 9 same |  |
+| c10 | right cyclist same direction | no stop | in view | 0.00 s | 7 of 9 same (in view 7, behind you 2) |  |
+| c11 | straight cyclist from right | stopped | car: right pillar | 0.65 s | 7 of 9 same (hidden by car 7, in view 2) |  |
+| c12 | straight cyclist from left | no stop | car: left pillar | 4.70 s | 4 of 9 same (hidden by car 4, in view 5) |  |
+| p13 | left pedestrian oncoming | no stop | car: left pillar | 0.50 s | 5 of 9 same (hidden by car 5, in view 4) |  |
+| p14 | straight pedestrian from left | no stop | in view | 0.00 s | 9 of 9 same |  |
+| d17 | straight cyclist from right | no stop | in view | 0.00 s | speeds stated |  |
+| d18 | right cyclist from left | stopped | in view | 0.00 s | 9 of 9 same |  |
+| d19 | left cyclist oncoming | no stop | in view | 0.15 s | 9 of 9 same |  |
+| d20 | left cyclist oncoming | no stop | in view | 0.15 s | 9 of 9 same |  |
+| n21 | straight cyclist from right | stopped | car: right pillar | 0.65 s | 7 of 9 same (hidden by car 7, in view 2) |  |
+| n22 | straight cyclist from left | rolled | in view | 0.00 s | 9 of 9 same |  |
+| n23 | straight pedestrian from right | no stop | in view | 0.00 s | 9 of 9 same |  |
+| n24 | straight cyclist from left + parked van | no stop | car: left pillar | 4.95 s | 6 of 9 same (hidden by car 6, hidden by street 3) |  |
+| n25 | right cyclist from left + hedge or wall | no stop | street: hedge or wall | 1.40 s | 6 of 9 same (hidden by street 6, hidden by car 3) |  |
+| n26 | straight pedestrian from right + parked car | no stop | in view | 0.00 s | 9 of 9 same |  |
+| n27 | left cyclist oncoming | stopped | in view | 0.00 s | 9 of 9 same |  |
+
+Tests now: core 95, relay 10, all passing. The debug app builds.

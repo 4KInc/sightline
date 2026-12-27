@@ -57,7 +57,7 @@ class StoryReportTest {
 
     @Test fun printReport() {
         val out = StringBuilder()
-        out.appendLine("AFTER (Phase 3): the scene the app builds from each expected form, its verdict and the speed sweep")
+        out.appendLine("NOW: the scene the app builds from each expected form, its verdict and the speed sweep")
         out.appendLine("id   scene                                          stop     longest  verdict                         sweep")
         for (s in stories) {
             val e = s["expect"] as Map<*, *>
