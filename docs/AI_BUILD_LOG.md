@@ -97,3 +97,9 @@ Problem left for Phase 7: in the table view the lower "change one thing" box is 
 - **Signing:** read from `sightline.signing.*` in the untracked local.properties. No key was created. Documented in `docs/RELEASE.md`.
 - **Test stories:** added n21-n27 (stopped, rolled, no stop, parked van, hedge, parked cars, stopped then left) with expected answers. They were committed on their own before any model run. The story-count test goes from 20 to 27 for that reason.
 - **Eval:** now also grades `car_stop`, `street_object` and its side, counted separately so the scene score stays comparable. The real run scored 25 of 27 overall, 27 of 27 on the scene, and 23 of 25 on stop and object. The two misses are in `docs/EVAL.md`; expectations weren't changed after the run.
+
+### Phase 6: filming the lean
+
+`pico-cli camera move` moves the emulator's head pose, and the app reads it as a real lean. To check, I paused the first example at the pillar moment and moved the head. Moving forward 25 cm and left 15 cm registered a lean but put the pillar back in the way. Moving 8 cm toward the middle of the car showed "There they are. You leaned 5 cm." with 75% of the cyclist in view. `scripts/demo-lean.sh` repeats this and saves `docs/screenshots/lean-before.png` and `lean-after.png`.
+
+Not explained: the camera was told 8 cm and the app reports 5 cm. My guess is that the app measures from where the head was when the seat was entered, and the emulator pose had already drifted, but I didn't check this. Not tried on a real headset.
