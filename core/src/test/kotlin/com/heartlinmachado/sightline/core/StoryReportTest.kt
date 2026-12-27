@@ -17,17 +17,30 @@ class StoryReportTest {
         ((MiniJson.parse(text) as Map<*, *>)["stories"] as List<Map<*, *>>)
     }
 
-    private fun scenarioFor(e: Map<*, *>): Scenario? {
-        val movement = Movement.valueOf(e["movement"] as? String ?: return null)
-        val kind = RoadUserKind.valueOf(e["road_user"] as String)
-        val approach = OtherApproach.valueOf(e["approach"] as String)
-        val carDefault = if (movement == Movement.STRAIGHT) DEFAULT_CAR_STRAIGHT_KMH else DEFAULT_CAR_TURNING_KMH
-        val otherDefault = if (kind == RoadUserKind.PEDESTRIAN) DEFAULT_PEDESTRIAN_KMH else DEFAULT_CYCLIST_KMH
-        return Scenario(
-            yourMovement = movement, other = kind, otherApproach = approach,
-            yourSpeedKmh = (e["car_kmh"] as? Number)?.toDouble() ?: carDefault,
-            otherSpeedKmh = (e["other_kmh"] as? Number)?.toDouble() ?: otherDefault,
+    /** The scene the app builds from the expected form: same defaults, guesses and placement rule as toResult(). */
+    private fun formFor(e: Map<*, *>): StoryForm? {
+        e["movement"] as? String ?: return null
+        val stated = mutableListOf("CAR_MOVEMENT", "ROAD_USER", "CAME_FROM")
+        if (e["car_kmh"] != null) stated += "CAR_SPEED"
+        if (e["other_kmh"] != null) stated += "OTHER_SPEED"
+        if (e["car_stop"] != null && e["car_stop"] != "UNKNOWN") stated += "CAR_STOP"
+        return StoryForm.fromMap(
+            mapOf(
+                "usable" to true, "teller" to "DRIVER", "car_movement" to e["movement"], "road_user" to e["road_user"],
+                "came_from" to e["approach"], "car_stop" to (e["car_stop"] ?: "UNKNOWN"),
+                "street_object" to (e["street_object"] ?: "NONE"), "street_object_side" to (e["street_object_side"] ?: "UNKNOWN"),
+                "car_speed_kmh" to e["car_kmh"], "other_speed_kmh" to e["other_kmh"], "stated" to stated, "summary" to "",
+            )
         )
+    }
+
+    private fun scenarioFor(e: Map<*, *>): Scenario? = (formFor(e)?.toResult() as? StoryResult.Ready)?.scenario
+
+    private fun verdictLabel(v: Verdict): String = when (v.kind) {
+        VerdictKind.HIDDEN_BY_CAR -> "hidden by car: ${v.part}"
+        VerdictKind.HIDDEN_BY_STREET -> "hidden by street: ${v.objectType}"
+        VerdictKind.BEHIND_YOU -> "behind you"
+        VerdictKind.IN_VIEW -> "in view"
     }
 
     /** Why each hidden frame was hidden, as the current model can tell: out of look range or blocked by the cab. */
@@ -44,9 +57,35 @@ class StoryReportTest {
 
     @Test fun printReport() {
         val out = StringBuilder()
+        out.appendLine("AFTER (Phase 3): the scene the app builds from each expected form, its verdict and the speed sweep")
+        out.appendLine("id   scene                                          stop     longest  verdict                         sweep")
+        for (s in stories) {
+            val e = s["expect"] as Map<*, *>
+            val ready = formFor(e)?.toResult() as? StoryResult.Ready ?: continue
+            val sc = ready.scenario
+            val r = buildReplay(sc)!!
+            val v = r.verdict()
+            val sw = sweepVerdicts(sc, FormField.CAR_SPEED in ready.assumed || sc.carStop == CarStop.STOPPED, FormField.OTHER_SPEED in ready.assumed)
+            val sweep = sw?.let { "${it.counts.getOrDefault(v.kind, 0)} of ${it.total} same" + if (it.changes) " " + it.counts.entries.joinToString(", ", "(", ")") { (k, n) -> "$k $n" } else "" } ?: "speeds stated"
+            out.appendLine(
+                "%-4s %-46s %-8s %5.2f s  %-31s %s".format(
+                    s["id"], "${sc.yourMovement} ${sc.other} ${sc.otherApproach}" + (sc.streetObjects.firstOrNull()?.let { " +${it.type}" } ?: ""),
+                    sc.carStop, v.longestHidden, verdictLabel(v), sweep,
+                )
+            )
+        }
+        out.appendLine()
+        out.appendLine("BEFORE (Phase 0): constant speed, no stops, no street objects")
         out.appendLine("id   scene                                   car/other km/h  longest hidden  total hidden  hidden by")
         for (s in stories) {
-            val sc = scenarioFor(s["expect"] as Map<*, *>) ?: continue
+            val e = s["expect"] as Map<*, *>
+            e["movement"] ?: continue
+            val sc = Scenario(
+                yourMovement = Movement.valueOf(e["movement"] as String), other = RoadUserKind.valueOf(e["road_user"] as String),
+                otherApproach = OtherApproach.valueOf(e["approach"] as String),
+                yourSpeedKmh = (e["car_kmh"] as? Number)?.toDouble() ?: if (e["movement"] == "STRAIGHT") DEFAULT_CAR_STRAIGHT_KMH else DEFAULT_CAR_TURNING_KMH,
+                otherSpeedKmh = (e["other_kmh"] as? Number)?.toDouble() ?: if (e["road_user"] == "PEDESTRIAN") DEFAULT_PEDESTRIAN_KMH else DEFAULT_CYCLIST_KMH,
+            )
             val r = buildReplay(sc)!!
             out.appendLine(
                 "%-4s %-39s %5.0f/%-5.0f     %6.2f s        %6.2f s      %s".format(

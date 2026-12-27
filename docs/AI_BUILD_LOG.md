@@ -40,3 +40,39 @@ Did, tests first (`VerdictTest`, more `StoryFormTest` cases):
 Failed and fixed: entering a seat from a coroutine used a stale copy of the replay and paused at the previous scene's moment. Seat changes now read the current replay.
 
 Checked: 67 core tests pass. Seen in the emulator with debug-loaded forms: the pillar case (table headline "The left windscreen pillar hid the cyclist from you for 4.7 s", driver's seat paused at 0% "hidden by the left windscreen pillar"); a parked van on the right (headline "A parked van hid the cyclist from you for 1.2 s, and hid you from them", driver's seat paused at 0% "hidden by a parked van", cyclist's seat "had a clear view of your car for 4.3 of the last 5.7 seconds. A parked van hid it the rest of the time"); in view (paused at the first visible frame). Not seen in the emulator: the behind-you moment (no test story produces it; unit tested only). Problem left for Phase 7: in a seat, the control panel can cover someone approaching from the right.
+
+### Phase 3: guessed speeds
+
+Did, tests first (`SweepTest`):
+- `sweepVerdicts` replays the scene at each guessed value and 25% either side (9 combinations if both speeds were guessed, 3 if one was). For a stopped car it sweeps how hard the car pulls away, not its speed. If every speed was stated, there is no sweep.
+- The replay itself always uses the documented defaults, never the most dramatic combination.
+- The table panel shows the result under the headline. If the verdict changes across combinations, it says so at the same size: "Speeds were guessed, and they matter: the left windscreen pillar hid them in 4 of 9 likely speed combinations." It's worked out off the UI thread.
+- The 20 test stories keep their wording, follow-ups and earlier expectations (checked by a script). I added hand-written `car_stop` and `street_object` expectations so the report builds the same scene the app would. These were written from the story text before running anything.
+
+Seen in the emulator: the pillar case shows the 4 of 9 line under the headline.
+
+After table (the scene the app builds from each expected form, default speeds unless stated):
+
+```
+id   scene                                          stop     longest  verdict                         sweep
+d01  STRAIGHT CYCLIST FROM_LEFT                     STOPPED   0.00 s  in view                         9 of 9 same
+d02  LEFT CYCLIST ONCOMING                          NO_STOP   0.15 s  in view                         9 of 9 same
+d03  RIGHT CYCLIST SAME_DIRECTION                   NO_STOP   0.00 s  in view                         7 of 9 same (IN_VIEW 7, BEHIND_YOU 2)
+d04  STRAIGHT CYCLIST FROM_RIGHT +PARKED_VAN        NO_STOP   1.20 s  hidden by street: PARKED_VAN    9 of 9 same
+d05  STRAIGHT PEDESTRIAN FROM_LEFT                  ROLLED    4.20 s  hidden by car: LEFT_PILLAR      4 of 9 same (HIDDEN_BY_CAR 4, IN_VIEW 5)
+d06  STRAIGHT CYCLIST FROM_RIGHT                    STOPPED   0.65 s  hidden by car: RIGHT_PILLAR     7 of 9 same (HIDDEN_BY_CAR 7, IN_VIEW 2)
+d07  LEFT CYCLIST ONCOMING                          NO_STOP   0.15 s  in view                         9 of 9 same
+d08  STRAIGHT CYCLIST FROM_LEFT                     NO_STOP   4.70 s  hidden by car: LEFT_PILLAR      4 of 9 same (HIDDEN_BY_CAR 4, IN_VIEW 5)
+c09  LEFT CYCLIST ONCOMING                          NO_STOP   0.15 s  in view                         9 of 9 same
+c10  RIGHT CYCLIST SAME_DIRECTION                   NO_STOP   0.00 s  in view                         7 of 9 same (IN_VIEW 7, BEHIND_YOU 2)
+c11  STRAIGHT CYCLIST FROM_RIGHT                    STOPPED   0.65 s  hidden by car: RIGHT_PILLAR     7 of 9 same (HIDDEN_BY_CAR 7, IN_VIEW 2)
+c12  STRAIGHT CYCLIST FROM_LEFT                     NO_STOP   4.70 s  hidden by car: LEFT_PILLAR      4 of 9 same (HIDDEN_BY_CAR 4, IN_VIEW 5)
+p13  LEFT PEDESTRIAN ONCOMING                       NO_STOP   0.50 s  hidden by car: LEFT_PILLAR      5 of 9 same (HIDDEN_BY_CAR 5, IN_VIEW 4)
+p14  STRAIGHT PEDESTRIAN FROM_LEFT                  NO_STOP   0.00 s  in view                         9 of 9 same
+d17  STRAIGHT CYCLIST FROM_RIGHT                    NO_STOP   0.00 s  in view                         speeds stated
+d18  RIGHT CYCLIST FROM_LEFT                        STOPPED   0.00 s  in view                         9 of 9 same
+d19  LEFT CYCLIST ONCOMING                          NO_STOP   0.15 s  in view                         9 of 9 same
+d20  LEFT CYCLIST ONCOMING                          NO_STOP   0.15 s  in view                         9 of 9 same
+```
+
+What changed from Phase 0: stopped cars now set off from the stop line (d01 and d18 go from hidden or near-hidden to in view; d06 and c11 now get 0.65 s behind the right pillar as the car pulls away). d04's parked van hides the cyclist for 1.2 s, and hid the car from them. d05 "rolled" now drives at the rolling estimate and the pedestrian is behind the left pillar for 4.2 s. Several verdicts depend on the guessed speeds, and the app now says so instead of presenting one answer as certain.

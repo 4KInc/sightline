@@ -87,3 +87,41 @@ fun Replay.otherView(): OtherView {
         blockedBy = if (clear.size < frames.size) scenario.streetObjects.firstOrNull()?.type else null,
     )
 }
+
+/** How the verdict holds up across likely speeds when some were guessed. */
+data class Sweep(
+    /** The verdict of the replay as shown (the documented defaults, never the most dramatic combination). */
+    val replayed: VerdictKind,
+    val counts: Map<VerdictKind, Int>,
+    val total: Int,
+    /** The car values tried: speeds in km/h, or pull-away in m/s² for a stopped car. */
+    val carValues: List<Double>,
+    val otherValues: List<Double>,
+) {
+    val changes: Boolean get() = counts.size > 1
+}
+
+/** How far either side of a guessed value the sweep goes. */
+const val SWEEP_SPREAD = 0.25
+
+/**
+ * Replays the scene at the guessed values and at [SWEEP_SPREAD] either side, and counts the
+ * verdicts. The car's speed is swept, or for a stopped car how hard it pulls away. Null when
+ * nothing was guessed. Slow-ish (up to nine replays): run it off the UI thread.
+ */
+fun sweepVerdicts(sc: Scenario, guessCar: Boolean, guessOther: Boolean): Sweep? {
+    if (!guessCar && !guessOther) return null
+    val f = listOf(1 - SWEEP_SPREAD, 1.0, 1 + SWEEP_SPREAD)
+    val stopped = sc.carStop == CarStop.STOPPED
+    val carBase = if (stopped) sc.setOffAccel else sc.yourSpeedKmh
+    val carValues = if (guessCar) f.map { it * carBase } else listOf(carBase)
+    val otherValues = if (guessOther) f.map { it * sc.otherSpeedKmh } else listOf(sc.otherSpeedKmh)
+    val counts = mutableMapOf<VerdictKind, Int>()
+    for (c in carValues) for (o in otherValues) {
+        val v = (if (stopped) sc.copy(setOffAccel = c, otherSpeedKmh = o) else sc.copy(yourSpeedKmh = c, otherSpeedKmh = o))
+        val k = buildReplay(v)?.verdict()?.kind ?: continue
+        counts[k] = (counts[k] ?: 0) + 1
+    }
+    val replayed = buildReplay(sc)?.verdict()?.kind ?: return null
+    return Sweep(replayed, counts, counts.values.sum(), carValues, otherValues)
+}
