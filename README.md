@@ -22,6 +22,25 @@ Work in progress for the Build with AI - PICO Space Program (PICO Spatial SDK 6.
 - The emulator's scan reports some tabletops as facing down, so both horizontal orientations are accepted; height is measured from the scanned floor.
 - Debug builds can widen the search: `adb shell settings put global sightline_reach 8`.
 
+## Looking around the pillar
+
+- Stepping into the driver's seat fades the view to dark and back (under half a second) and
+  stops the replay in the middle of the longest stretch where the pillar hid the other road
+  user. "Go to when they were hidden" jumps back there after you play or scrub.
+- The panel shows how far you have moved your head from where you sat down. When leaning
+  brings them into view (a quarter of their body or more), it says "There they are. You leaned
+  N cm."
+- It also says how small a lean would have been enough at that moment, worked out from the
+  same line-of-sight model: each direction (forward, toward the window, toward the middle,
+  back) is tried a centimetre at a time, up to 40 cm. In the built-in example it is about 5 cm
+  toward the middle of the car. This is a figure from the model, not a measurement of a real car.
+- Checked in the emulator, which cannot lean: a debug-only setting shifts the computed head
+  position (`adb shell settings put global sightline_lean 0.07,0,0`). The 3 cm shift stayed
+  hidden; the 7 cm shift showed 58% and the reveal message. The camera doesn't move with that
+  setting, so the cyclist doesn't appear on screen in those test shots. Real leaning on a
+  headset has not been tried yet.
+- The fade was checked with a slowed debug setting (`sightline_fade_ms`).
+
 ## Honesty notes
 
 - The car's shape (pillar position and width, eye height) is an estimate for a generic

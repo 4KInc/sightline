@@ -101,3 +101,53 @@ fun driverSeesFrom(sc: Scenario, car: Pose, other: Pose, eye: Vec3): Double {
     val blockers = sc.cab.blockers().map { q -> q.map(car::toWorld) }
     return visibleFraction(eye, sc.other.bodyPoints().map(other::toWorld), blockers)
 }
+
+/** Directions a seated driver can lean, in the car's frame (x = right, z = forward). */
+enum class LeanDirection(val label: String, val local: Vec3) {
+    FORWARD("forward", Vec3(0.0, 0.0, 1.0)),
+    TOWARD_WINDOW("toward your window", Vec3(-1.0, 0.0, 0.0)),
+    TOWARD_MIDDLE("toward the middle of the car", Vec3(1.0, 0.0, 0.0)),
+    BACK("back", Vec3(0.0, 0.0, -1.0)),
+}
+
+/** The smallest lean, from the usual seat, that would have shown the other road user. */
+data class LeanHint(val direction: LeanDirection, val cm: Int)
+
+/**
+ * The moment to stop on and look around the pillar: the middle of the longest stretch the
+ * other road user stayed hidden, or null if they never were.
+ */
+fun Replay.hiddenMomentIndex(threshold: Double = Replay.HIDDEN_BELOW): Int? {
+    var bestStart = -1
+    var bestLen = 0
+    var start = -1
+    for ((i, f) in frames.withIndex()) {
+        if (f.driverSees < threshold) {
+            if (start < 0) start = i
+            if (i - start + 1 > bestLen) { bestLen = i - start + 1; bestStart = start }
+        } else start = -1
+    }
+    return if (bestLen == 0) null else bestStart + bestLen / 2
+}
+
+/**
+ * How far the driver would have had to lean from their usual seat, in whole centimetres,
+ * to see at least [threshold] of the other road user at [frame]. Tries each direction a
+ * centimetre at a time up to [maxCm]; null if no lean that small would have helped.
+ */
+fun leanToSee(
+    sc: Scenario,
+    frame: Frame,
+    threshold: Double = Replay.HIDDEN_BELOW,
+    maxCm: Int = 40,
+): LeanHint? {
+    if (frame.driverSees >= threshold) return LeanHint(LeanDirection.FORWARD, 0)
+    val seat = frame.car.toLocal(frame.driverEye)
+    for (cm in 1..maxCm) {
+        for (dir in LeanDirection.entries) {
+            val eye = frame.car.toWorld(seat + dir.local * (cm / 100.0))
+            if (driverSeesFrom(sc, frame.car, frame.other, eye) >= threshold) return LeanHint(dir, cm)
+        }
+    }
+    return null
+}

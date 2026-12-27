@@ -29,6 +29,9 @@ import com.heartlinmachado.sightline.core.Scenario
 import com.heartlinmachado.sightline.core.Vec3
 import com.heartlinmachado.sightline.core.buildReplay
 import com.heartlinmachado.sightline.core.driverSeesFrom
+import com.heartlinmachado.sightline.core.LeanHint
+import com.heartlinmachado.sightline.core.hiddenMomentIndex
+import com.heartlinmachado.sightline.core.leanToSee
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Vector3
@@ -39,11 +42,14 @@ import com.pico.spatial.ui.design.Slider
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.content.SpatialView
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 
 private const val SPATIAL_DATA = "com.picovr.permission.SPATIAL_DATA"
+private val PANEL_AT_TABLE = Vector3(0.45f, 1.52f, -1.35f)
+private val PANEL_IN_SEAT = Vector3(0.45f, 1.78f, -1.35f)
 
 /** Where the user is watching from. */
 enum class ViewMode(val label: String) {
@@ -63,6 +69,10 @@ private class SceneRefs {
     var anchor: Entity? = null
     var scene: JunctionScene? = null
     var content: com.pico.spatial.core.container.SpatialViewContent? = null
+    /** Dark sphere around the head, faded in and out when switching seats. */
+    var veil: Entity? = null
+    var veilMat: com.pico.spatial.core.ecs.resource.UnlitMaterial? = null
+    var panel: Entity? = null
 }
 
 
@@ -86,6 +96,17 @@ fun HomeStage() {
     var searching by remember { mutableStateOf(false) }
     var searchTick by remember { mutableStateOf(0) }
     var sceneReady by remember { mutableStateOf(false) }
+    // Seat switching fades to dark and back so the jump doesn't jolt.
+    var fade by remember { mutableStateOf(0f) }
+    var switching by remember { mutableStateOf(false) }
+    // The moment the pillar hid them, and the smallest lean that would have shown them.
+    val hiddenIdx = remember(replay) { replay?.hiddenMomentIndex() }
+    val hint: LeanHint? = remember(replay) {
+        replay?.let { r -> hiddenIdx?.let { leanToSee(r.scenario, r.frames[it]) } }
+    }
+    var leanCm by remember { mutableStateOf(0) }
+    var revealedCm by remember { mutableStateOf<Int?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val hmd = remember { HMDTrackingProvider() }
     DisposableEffect(hmd) {
@@ -93,10 +114,25 @@ fun HomeStage() {
         onDispose { hmd.stop() }
     }
 
+    // Debug aid: the emulator can't lean, so debug builds can shift the head (metres, scene axes):
+    // adb shell settings put global sightline_lean 0.06,0,0
+    var debugLean by remember { mutableStateOf<Vector3?>(null) }
+    val leanCtx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        if (!com.heartlinmachado.sightline.BuildConfig.DEBUG) return@LaunchedEffect
+        while (isActive) {
+            debugLean = android.provider.Settings.Global.getString(leanCtx.contentResolver, "sightline_lean")
+                ?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 3 }
+                ?.let { Vector3(it[0], it[1], it[2]) }
+            kotlinx.coroutines.delay(500)
+        }
+    }
+
     fun headInAnchor(): Pair<Vector3, Double>? {
         val anchor = refs.anchor ?: return null
         val data = hmd.latestData as HMDTrackingData? ?: return null
-        val pos = anchor.convertPositionFrom(data.hmdPose.position, null)
+        val raw = anchor.convertPositionFrom(data.hmdPose.position, null)
+        val pos = debugLean?.let { Vector3(raw.x + it.x, raw.y + it.y, raw.z + it.z) } ?: raw
         val rot = anchor.convertRotationFrom(data.hmdPose.rotation, null)
         return pos to yawOf(rot)
     }
@@ -130,9 +166,22 @@ fun HomeStage() {
     }
     DisposableEffect(Unit) { onDispose { stopTableSearch() } }
 
-    fun enter(m: ViewMode) {
+    fun goToHiddenMoment() {
+        val r = replay ?: return
+        val i = hiddenIdx ?: return
+        t = r.frames[i].t
+        playing = false
+        revealedCm = null
+    }
+
+    fun switchSeat(m: ViewMode) {
         mode = m
+        revealedCm = null
+        // In a seat the dashboard would hide the lower half of the panel, so lift it.
+        refs.panel?.components?.get(TransformComponent::class.java)
+            ?.setPosition(if (m == ViewMode.TABLE) PANEL_AT_TABLE else PANEL_IN_SEAT)
         if (m == ViewMode.TABLE) { seat = null; return }
+        if (m == ViewMode.DRIVER) goToHiddenMoment()
         val (head, yaw) = headInAnchor() ?: (Vector3(0f, 1.6f, 0f) to 0.0)
         // The driver faces the road; the cyclist starts out looking at the car.
         val offset = replay?.let { r ->
@@ -140,6 +189,35 @@ fun HomeStage() {
             if (m == ViewMode.OTHER) -Math.toRadians(f.other.bearingLeftDeg(f.car.position)) else 0.0
         } ?: 0.0
         seat = SeatAnchor(head, yaw, offset)
+    }
+
+    /** Fade to dark, move, fade back. Debug builds can slow it: settings put global sightline_fade_ms 3000. */
+    fun enter(m: ViewMode) {
+        if (switching) return
+        val total = android.provider.Settings.Global.getString(ctx.contentResolver, "sightline_fade_ms")
+            ?.toLongOrNull()?.takeIf { com.heartlinmachado.sightline.BuildConfig.DEBUG } ?: 450L
+        val outMs = total * 4 / 9
+        val inMs = total - outMs
+        switching = true
+        scope.launch {
+            val start = System.nanoTime()
+            while (true) {
+                val ms = (System.nanoTime() - start) / 1_000_000
+                fade = (ms.toFloat() / outMs).coerceAtMost(1f)
+                if (fade >= 1f) break
+                kotlinx.coroutines.delay(16)
+            }
+            switchSeat(m)
+            kotlinx.coroutines.delay(50)
+            val back = System.nanoTime()
+            while (true) {
+                val ms = (System.nanoTime() - back) / 1_000_000
+                fade = (1f - ms.toFloat() / inMs).coerceAtLeast(0f)
+                if (fade <= 0f) break
+                kotlinx.coroutines.delay(16)
+            }
+            switching = false
+        }
     }
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -176,7 +254,25 @@ fun HomeStage() {
                 val f = frameAt(r, t)
                 val scene = refs.scene ?: return@withFrameNanos
                 scene.grabPad.enabled = mode == ViewMode.TABLE
+                val before = liveSees
                 liveSees = applyView(scene, r.scenario, f, mode, seat, spot) { headInAnchor() }
+                val head = headInAnchor()?.first
+                refs.veil?.let { v ->
+                    v.enabled = fade > 0.001f
+                    refs.veilMat?.setOpacity(fade)
+                    head?.let { h -> v.components[TransformComponent::class.java]?.setPosition(h) }
+                }
+                val s = seat
+                if (mode == ViewMode.DRIVER && s != null && head != null) {
+                    val dx = head.x - s.head.x
+                    val dy = head.y - s.head.y
+                    val dz = head.z - s.head.z
+                    leanCm = (kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) * 100).toInt()
+                    // They came into view because the user leaned, not because time moved on.
+                    if (!playing && revealedCm == null && leanCm >= 2 &&
+                        before < Replay.HIDDEN_BELOW && liveSees >= Replay.HIDDEN_BELOW
+                    ) revealedCm = leanCm
+                } else leanCm = 0
             }
         }
     }
@@ -223,16 +319,32 @@ fun HomeStage() {
             val scene = JunctionScene(scenario.cab, scenario.other)
             anchor.addChild(scene.root)
             content.addEntity(anchor)
+            val veilMat = com.pico.spatial.core.ecs.resource.UnlitMaterial.create(
+                com.pico.spatial.core.ecs.resource.BlendingMode.TRANSPARENT,
+            ).apply {
+                setBaseColor(com.pico.spatial.core.math.Color4(0.02f, 0.02f, 0.03f, 1f))
+                setOpacity(0f)
+                setCullingMode(com.pico.spatial.core.ecs.resource.MaterialCullingMode.NONE)
+                setDepthTest(false)
+                setDepthWrite(false)
+            }
+            val veil = com.pico.spatial.core.ecs.ModelEntity(
+                com.pico.spatial.core.ecs.resource.MeshResource.createSphere(radius = 0.3f), veilMat,
+            ).apply { enabled = false }
+            anchor.addChild(veil)
+            refs.veil = veil
+            refs.veilMat = veilMat
             refs.anchor = anchor
             refs.scene = scene
             refs.content = content
             sceneReady = true
             attachments.entity(id = "panel")?.apply {
                 components[TransformComponent::class.java]?.apply {
-                    setPosition(Vector3(0.45f, 1.52f, -1.35f))
+                    setPosition(PANEL_AT_TABLE)
                     setQuaternion(yawQuat(-0.5))
                 }
                 anchor.addChild(this)
+                refs.panel = this
             }
             attachments.entity(id = "story")?.apply {
                 components[TransformComponent::class.java]?.apply {
@@ -293,9 +405,17 @@ fun HomeStage() {
                     onPlay = {
                         if (replay != null && t >= replay.frames.last().t) t = 0.0
                         playing = !playing
+                        revealedCm = null
                     },
-                    onRestart = { t = 0.0; playing = true },
-                    onScrub = { t = it.toDouble(); playing = false },
+                    onRestart = { t = 0.0; playing = true; revealedCm = null },
+                    onScrub = { t = it.toDouble(); playing = false; revealedCm = null },
+                    atHiddenMoment = hiddenIdx != null && replay != null && !playing &&
+                        kotlin.math.abs(t - replay.frames[hiddenIdx].t) < 1e-6,
+                    hasHiddenMoment = hiddenIdx != null,
+                    leanCm = leanCm,
+                    revealedCm = revealedCm,
+                    hint = hint,
+                    onHiddenMoment = { goToHiddenMoment() },
                 )
             }
         },
@@ -375,6 +495,12 @@ private fun ControlPanel(
     onPlay: () -> Unit,
     onRestart: () -> Unit,
     onScrub: (Float) -> Unit,
+    atHiddenMoment: Boolean,
+    hasHiddenMoment: Boolean,
+    leanCm: Int,
+    revealedCm: Int?,
+    hint: LeanHint?,
+    onHiddenMoment: () -> Unit,
 ) {
     Column(
         modifier = Modifier.width(520.dp).background(PanelColor, RoundedCornerShape(28.dp)).padding(24.dp),
@@ -403,6 +529,8 @@ private fun ControlPanel(
                 Button(onClick = { onMode(m) }) { Text(if (m == mode) "• $label" else label) }
             }
         }
+        // In the driver's seat the lean comes first: the lower part of this panel can sit behind the dashboard.
+        if (mode == ViewMode.DRIVER) LeanBox(who, atHiddenMoment, hasHiddenMoment, leanCm, revealedCm, liveSees >= Replay.HIDDEN_BELOW, hint, onHiddenMoment)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onPlay) { Text(if (playing) "Pause" else "Play") }
             Button(onClick = onRestart) { Text("Replay") }
@@ -420,12 +548,13 @@ private fun ControlPanel(
             else "You can see $pct% of $who",
             fontSize = 20.sp,
         )
-        Text("${who.replaceFirstChar { it.uppercase() }} could see your car the whole time.")
-        Text(
-            "Hidden for %.1f of the last %.1f seconds."
-                .format(replay.secondsHidden(), end),
-        )
-        if (mode == ViewMode.DRIVER) Text("Lean forward or sideways to look around the pillar.")
+        if (mode != ViewMode.DRIVER) {
+            Text("${who.replaceFirstChar { it.uppercase() }} could see your car the whole time.")
+            Text(
+                "Hidden for %.1f of the last %.1f seconds."
+                    .format(replay.secondsHidden(), end),
+            )
+        }
         if (mode == ViewMode.TABLE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(placement, fontSize = 16.sp, modifier = Modifier.weight(1f))
             if (!searching && spotSource != TableSpot.Source.TABLE) Button(onClick = onFindTable) { Text("Find my table") }
@@ -434,3 +563,45 @@ private fun ControlPanel(
     }
 }
 
+
+/** The driver's-seat moment: stop where the pillar hid them, then lean to look around it. */
+@Composable
+private fun LeanBox(
+    who: String,
+    atHiddenMoment: Boolean,
+    hasHiddenMoment: Boolean,
+    leanCm: Int,
+    revealedCm: Int?,
+    inViewNow: Boolean,
+    hint: LeanHint?,
+    onHiddenMoment: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().background(LeanColor, RoundedCornerShape(18.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        when {
+            !hasHiddenMoment -> Text("The pillar never hid $who in this replay.")
+            revealedCm != null -> {
+                Text(
+                    if (inViewNow) "There they are. You leaned $revealedCm cm."
+                    else "You saw them when you leaned $revealedCm cm. Lean again to look.",
+                    fontSize = 22.sp,
+                )
+                if (hint != null && hint.cm > 0) {
+                    Text("From the usual seat, about ${hint.cm} cm ${hint.direction.label} was enough to see them here.")
+                }
+            }
+            atHiddenMoment -> {
+                Text("Paused where the pillar hid $who.", fontSize = 20.sp)
+                Text("Lean a little, forward or sideways, to look around it. You've moved $leanCm cm.")
+            }
+            else -> Text("Lean forward or sideways to look around the pillar.")
+        }
+        if (hasHiddenMoment && !atHiddenMoment) {
+            Button(onClick = onHiddenMoment) { Text("Go to when they were hidden") }
+        }
+    }
+}
+
+private val LeanColor = androidx.compose.ui.graphics.Color(0x33FFB020)
