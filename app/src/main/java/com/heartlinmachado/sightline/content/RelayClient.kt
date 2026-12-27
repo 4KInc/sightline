@@ -16,16 +16,28 @@ import java.net.URL
 object RelayClient {
     class RelayException(message: String) : Exception(message)
 
-    suspend fun read(story: String, question: String? = null, answer: String? = null): StoryForm =
+    suspend fun read(story: String, question: String? = null, answer: String? = null): StoryForm {
+        val body = MiniJson.write(
+            buildMap {
+                put("story", story)
+                if (question != null && answer != null) { put("question", question); put("answer", answer) }
+            }
+        )
+        val json = post("/story", body)
+        val form = json["form"] as? Map<*, *> ?: throw RelayException("The relay sent back an empty form.")
+        return StoryForm.fromMap(form)
+    }
+
+    /** Sends 16-bit mono audio to the relay for speech-to-text and returns what it heard. */
+    suspend fun transcribe(pcm: ByteArray, rate: Int): String {
+        val body = MiniJson.write(mapOf("audio" to android.util.Base64.encodeToString(pcm, android.util.Base64.NO_WRAP), "rate" to rate))
+        return (post("/transcribe", body)["text"] as? String).orEmpty()
+    }
+
+    private suspend fun post(path: String, body: String): Map<*, *> =
         withContext(Dispatchers.IO) {
-            val body = MiniJson.write(
-                buildMap {
-                    put("story", story)
-                    if (question != null && answer != null) { put("question", question); put("answer", answer) }
-                }
-            )
             val conn = try {
-                (URL(BuildConfig.RELAY_URL.trimEnd('/') + "/story").openConnection() as HttpURLConnection)
+                (URL(BuildConfig.RELAY_URL.trimEnd('/') + path).openConnection() as HttpURLConnection)
             } catch (e: IOException) {
                 throw RelayException("The relay address ${BuildConfig.RELAY_URL} isn't valid.")
             }
@@ -44,8 +56,7 @@ object RelayClient {
                 if (code !in 200..299) {
                     throw RelayException(json?.get("error") as? String ?: "The relay answered with error $code.")
                 }
-                val form = json?.get("form") as? Map<*, *> ?: throw RelayException("The relay sent back an empty form.")
-                StoryForm.fromMap(form)
+                json ?: throw RelayException("The relay sent back something unreadable.")
             } catch (e: IOException) {
                 throw RelayException("Can't reach the Sightline relay at ${BuildConfig.RELAY_URL}. Is it running?")
             } finally {

@@ -40,6 +40,9 @@ val EXAMPLE_STORIES = listOf(
 private sealed interface StoryStatus {
     data object Idle : StoryStatus
     data object Sending : StoryStatus
+    data class Listening(val seconds: Int) : StoryStatus
+    data object Hearing : StoryStatus
+    data object Heard : StoryStatus
     data class Asking(val question: String) : StoryStatus
     data class TurnedDown(val reason: String) : StoryStatus
     data class Failed(val message: String) : StoryStatus
@@ -56,6 +59,7 @@ fun StoryPanel(
     story: String,
     onStory: (String) -> Unit,
     autoStory: String? = null,
+    autoVoiceFile: String? = null,
     onShowDetails: (() -> Unit)? = null,
     onScene: (StoryResult.Ready) -> Unit,
 ) {
@@ -63,6 +67,46 @@ fun StoryPanel(
     var status by remember { mutableStateOf<StoryStatus>(StoryStatus.Idle) }
     var example by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var stopListening by remember { mutableStateOf(false) }
+    val busy = status is StoryStatus.Sending || status is StoryStatus.Listening || status is StoryStatus.Hearing
+
+    /** Records the story out loud, sends it for speech-to-text, and adds the words to the text box. */
+    fun speak(debugFile: String? = null) {
+        if (busy) return
+        scope.launch {
+            val pcm: ByteArray = try {
+                if (debugFile != null) {
+                    // Debug builds only: a recorded clip stands in for the microphone.
+                    status = StoryStatus.Listening(0)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(debugFile).readBytes() }
+                } else {
+                    fun granted() = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (!granted()) {
+                        (ctx as? android.app.Activity)?.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 8)
+                        repeat(60) { if (!granted()) kotlinx.coroutines.delay(500) }
+                    }
+                    if (!granted()) { status = StoryStatus.Failed("Sightline needs the microphone to hear your story. You can type it instead."); return@launch }
+                    stopListening = false
+                    status = StoryStatus.Listening(0)
+                    VoiceRecorder.record(shouldStop = { stopListening }) { status = StoryStatus.Listening(it) }
+                }
+            } catch (e: Exception) {
+                status = StoryStatus.Failed("The microphone isn't working. You can type the story instead.")
+                return@launch
+            }
+            if (pcm.size < VoiceRecorder.RATE) { status = StoryStatus.Failed("That was too short to hear. Tap Speak and tell the story."); return@launch }
+            status = StoryStatus.Hearing
+            status = try {
+                val heard = RelayClient.transcribe(pcm, VoiceRecorder.RATE)
+                if (heard.isBlank()) StoryStatus.Failed("Sightline didn't catch any words. Try again a little closer, or type it.")
+                else { onStory(listOf(story.trim(), heard).filter { it.isNotEmpty() }.joinToString(" ")); StoryStatus.Heard }
+            } catch (e: RelayClient.RelayException) {
+                StoryStatus.Failed(e.message ?: "Something went wrong.")
+            }
+        }
+    }
 
     fun send(text: String = story, question: String? = null, reply: String? = null) {
         if (text.isBlank()) return
@@ -80,6 +124,8 @@ fun StoryPanel(
         }
     }
 
+    androidx.compose.runtime.LaunchedEffect(autoVoiceFile) { if (autoVoiceFile != null) speak(autoVoiceFile) }
+
     // Debug builds only: lets a test send a story without the headset keyboard.
     androidx.compose.runtime.LaunchedEffect(autoStory) {
         if (autoStory != null) { onStory(autoStory); send(autoStory) }
@@ -90,24 +136,29 @@ fun StoryPanel(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("What happened?", fontSize = 22.sp)
-        Text("Describe the near miss in your own words: what you were doing and where they came from.")
+        Text("Say or type what happened: what you were doing and where they came from.")
         TextField(
             value = story,
-            onValueChange = { onStory(it); if (status !is StoryStatus.Sending) status = StoryStatus.Idle },
+            onValueChange = { onStory(it); if (!busy) status = StoryStatus.Idle },
             placeholder = { Text("I was turning left at the stop sign when a cyclist…") },
             minLines = 3,
             maxLines = 6,
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { send() }, enabled = story.isNotBlank() && status !is StoryStatus.Sending) {
+            val listening = status is StoryStatus.Listening
+            Button(onClick = { if (listening) stopListening = true else speak() },
+                enabled = listening || !busy) {
+                Text(if (listening) "Stop" else "Speak")
+            }
+            Button(onClick = { send() }, enabled = story.isNotBlank() && !busy) {
                 Text("Show me")
             }
             Button(onClick = {
                 onStory(EXAMPLE_STORIES[example % EXAMPLE_STORIES.size])
                 example++
                 status = StoryStatus.Idle
-            }) { Text("Use an example") }
+            }) { Text("Example") }
             if (onShowDetails != null) Button(onClick = onShowDetails) { Text("Scene details") }
         }
 
@@ -116,6 +167,9 @@ fun StoryPanel(
         when (val s = status) {
             StoryStatus.Idle -> {}
             StoryStatus.Sending -> Text("Reading your story…")
+            is StoryStatus.Listening -> Text("Listening… ${s.seconds} s. Tap Stop when you're done.", fontSize = 20.sp)
+            StoryStatus.Hearing -> Text("Writing down what you said…")
+            StoryStatus.Heard -> Text("Here's what Sightline heard. Fix anything that's wrong, then tap Show me.")
             is StoryStatus.Asking -> {
                 Text(s.question, fontSize = 20.sp)
                 TextField(
@@ -133,7 +187,7 @@ fun StoryPanel(
         }
 
         Text(
-            "Your story is sent to Anthropic's Claude to build the scene. Sightline doesn't save it.",
+            "If you speak, the recording goes to Google's speech-to-text to write it down. The story goes to Anthropic's Claude to build the scene. Sightline saves neither.",
             fontSize = 14.sp,
         )
     }

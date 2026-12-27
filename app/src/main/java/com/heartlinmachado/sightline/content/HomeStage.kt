@@ -86,6 +86,7 @@ fun HomeStage() {
     var summary by remember { mutableStateOf<String?>(null) }
     var assumed by remember { mutableStateOf<Set<FormField>>(emptySet()) }
     var autoStory by remember { mutableStateOf<String?>(null) }
+    var autoVoice by remember { mutableStateOf<String?>(null) }
     var fromStory by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
     var storyText by remember { mutableStateOf("") }
@@ -243,6 +244,7 @@ fun HomeStage() {
                 autoStory = EXAMPLE_STORIES[(parts.getOrNull(1)?.toIntOrNull() ?: 0) % EXAMPLE_STORIES.size]
                 return@LaunchedEffect
             }
+            if (parts[0] == "VOICE") { autoVoice = parts.getOrNull(1) ?: "/data/local/tmp/story.pcm"; return@LaunchedEffect }
             parts.getOrNull(1)?.toDoubleOrNull()?.let { t = it; playing = false }
             ViewMode.values().firstOrNull { it.name == parts[0] }?.let { enter(it) }
         }
@@ -386,6 +388,7 @@ fun HomeStage() {
                         story = storyText,
                         onStory = { storyText = it },
                         autoStory = autoStory,
+                        autoVoiceFile = autoVoice,
                         onShowDetails = { showDetails = true },
                         onScene = { r ->
                             scenario = r.scenario

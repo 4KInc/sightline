@@ -9,6 +9,7 @@ import java.util.concurrent.Executors
 /**
  * A tiny relay between the headset and Claude, so the API key never ships in the app.
  * POST /story  {"story": "...", "question": "...?", "answer": "...?"}  ->  {"form": {...}}
+ * POST /transcribe  {"audio": base64 16-bit mono PCM, "rate": 16000}  ->  {"text": "..."}
  * Stories are passed straight to the model and never written to disk or logs.
  *
  * Env: ANTHROPIC_API_KEY (or another SDK credential), SIGHTLINE_RELAY_TOKEN (optional shared
@@ -25,7 +26,12 @@ fun main() {
         daily = System.getenv("SIGHTLINE_DAILY_CAP")?.toIntOrNull() ?: 300,
         perMinute = System.getenv("SIGHTLINE_PER_MINUTE")?.toIntOrNull() ?: 6,
     )
+    val speechLimits = Limits(
+        daily = System.getenv("SIGHTLINE_DAILY_CAP")?.toIntOrNull() ?: 300,
+        perMinute = System.getenv("SIGHTLINE_PER_MINUTE")?.toIntOrNull() ?: 6,
+    )
     val reader = StoryReader()
+    val transcriber = Transcriber()
 
     val server = HttpServer.create(InetSocketAddress(host, port), 0)
     server.executor = Executors.newFixedThreadPool(4)
@@ -36,9 +42,7 @@ fun main() {
             if (token != null && ex.requestHeaders.getFirst("X-Sightline-Token") != token) {
                 return@createContext reply(ex, 401, mapOf("error" to "Wrong or missing relay token."))
             }
-            val caller = ex.requestHeaders.getFirst("X-Forwarded-For")?.substringBefore(',')?.trim()
-                ?: ex.remoteAddress.address.hostAddress
-            limits.check(caller)?.let { return@createContext reply(ex, 429, mapOf("error" to it)) }
+            limits.check(callerOf(ex))?.let { return@createContext reply(ex, 429, mapOf("error" to it)) }
             val bytes = ex.requestBody.readNBytes(MAX_BODY + 1)
             if (bytes.size > MAX_BODY) return@createContext reply(ex, 413, mapOf("error" to "Story is too long."))
             val body = MiniJson.parse(bytes.toString(Charsets.UTF_8)) as? Map<*, *>
@@ -55,6 +59,27 @@ fun main() {
         } catch (e: Exception) {
             System.err.println("story request failed: ${e.javaClass.simpleName}") // no story text in logs
             reply(ex, 500, mapOf("error" to "The relay couldn't read that story. Try again."))
+        }
+    }
+    server.createContext("/transcribe") { ex ->
+        try {
+            if (ex.requestMethod != "POST") return@createContext reply(ex, 405, mapOf("error" to "Use POST."))
+            if (token != null && ex.requestHeaders.getFirst("X-Sightline-Token") != token) {
+                return@createContext reply(ex, 401, mapOf("error" to "Wrong or missing relay token."))
+            }
+            speechLimits.check(callerOf(ex))?.let { return@createContext reply(ex, 429, mapOf("error" to it)) }
+            val bytes = ex.requestBody.readNBytes(MAX_AUDIO_BODY + 1)
+            if (bytes.size > MAX_AUDIO_BODY) return@createContext reply(ex, 413, mapOf("error" to "That recording is too long. Keep it under a minute."))
+            val body = MiniJson.parse(bytes.toString(Charsets.UTF_8)) as? Map<*, *>
+            val audio = (body?.get("audio") as? String)?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+            val rate = (body?.get("rate") as? Number)?.toInt() ?: 16000
+            if (audio == null || audio.size < 3200 || rate !in 8000..48000) return@createContext reply(ex, 400, mapOf("error" to "Send a recording."))
+            reply(ex, 200, mapOf("text" to transcriber.transcribe(audio, rate)))
+        } catch (e: StoryReadException) {
+            reply(ex, 502, mapOf("error" to e.message))
+        } catch (e: Exception) {
+            System.err.println("transcribe request failed: ${e.javaClass.simpleName}")
+            reply(ex, 500, mapOf("error" to "The relay couldn't hear that. Try again or type the story."))
         }
     }
     server.start()
@@ -81,7 +106,11 @@ class Limits(private val daily: Int, private val perMinute: Int, private val clo
     }
 }
 
+private fun callerOf(ex: HttpExchange): String =
+    ex.requestHeaders.getFirst("X-Forwarded-For")?.substringBefore(',')?.trim() ?: ex.remoteAddress.address.hostAddress
+
 private const val MAX_BODY = 8 * 1024
+private const val MAX_AUDIO_BODY = 3 * 1024 * 1024
 private const val MAX_STORY = 2000
 
 private fun reply(ex: HttpExchange, code: Int, body: Any) {
