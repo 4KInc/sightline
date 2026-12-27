@@ -60,6 +60,12 @@ import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 private const val SPATIAL_DATA = "com.picovr.permission.SPATIAL_DATA"
 private val PANEL_AT_TABLE = Vector3(0.45f, 1.52f, -1.35f)
 private val PANEL_IN_SEAT = Vector3(0.45f, 1.78f, -1.35f)
+private val STORY_AT_TABLE = Vector3(-0.62f, 1.62f, -1.35f)
+/** In the driver's seat both panels sit this far from the head, beside each other. */
+private const val SEAT_PANEL_DIST_M = 1.35
+/** A 520 dp panel is about this wide in the scene. */
+private const val PANEL_WIDTH_M = 0.62
+private val PANEL_HALF_DEG = Math.toDegrees(kotlin.math.atan(PANEL_WIDTH_M / 2 / SEAT_PANEL_DIST_M))
 
 /** Where the user is watching from. */
 enum class ViewMode(val label: String) {
@@ -83,6 +89,7 @@ private class SceneRefs {
     var veil: Entity? = null
     var veilMat: com.pico.spatial.core.ecs.resource.UnlitMaterial? = null
     var panel: Entity? = null
+    var story: Entity? = null
 }
 
 
@@ -228,6 +235,35 @@ fun HomeStage() {
             if (m == ViewMode.OTHER) -Math.toRadians(f.other.bearingLeftDeg(f.car.position)) else 0.0
         } ?: 0.0
         seat = SeatAnchor(head, yaw, offset)
+    }
+
+    // In the driver's seat, put both panels where the other person never is during the replay.
+    LaunchedEffect(mode, seat, replay) {
+        val panelT = refs.panel?.components?.get(TransformComponent::class.java) ?: return@LaunchedEffect
+        val storyT = refs.story?.components?.get(TransformComponent::class.java) ?: return@LaunchedEffect
+        val s = seat
+        val r = replay
+        val plan = if (mode == ViewMode.DRIVER && s != null && r != null)
+            com.heartlinmachado.sightline.core.seatPanels(r, PANEL_HALF_DEG) else null
+        if (plan != null && s != null) {
+            fun place(t: TransformComponent, deg: Double) {
+                val yaw = s.headYaw + Math.toRadians(deg)
+                t.setPosition(Vector3(
+                    s.head.x - (kotlin.math.sin(yaw) * SEAT_PANEL_DIST_M).toFloat(),
+                    s.head.y + 0.15f,
+                    s.head.z - (kotlin.math.cos(yaw) * SEAT_PANEL_DIST_M).toFloat(),
+                ))
+                t.setQuaternion(yawQuat(yaw))
+            }
+            place(panelT, plan.controlDeg)
+            place(storyT, plan.storyDeg)
+            android.util.Log.i("Sightline", "seat panels at ${plan.controlDeg} and ${plan.storyDeg} deg")
+        } else {
+            panelT.setPosition(if (mode == ViewMode.TABLE) PANEL_AT_TABLE else PANEL_IN_SEAT)
+            panelT.setQuaternion(yawQuat(-0.5))
+            storyT.setPosition(STORY_AT_TABLE)
+            storyT.setQuaternion(yawQuat(0.5))
+        }
     }
 
     /** Fade to dark, move, fade back. Debug builds can slow it: settings put global sightline_fade_ms 3000. */
@@ -416,10 +452,11 @@ fun HomeStage() {
             }
             attachments.entity(id = "story")?.apply {
                 components[TransformComponent::class.java]?.apply {
-                    setPosition(Vector3(-0.62f, 1.62f, -1.35f))
+                    setPosition(STORY_AT_TABLE)
                     setQuaternion(yawQuat(0.5))
                 }
                 anchor.addChild(this)
+                refs.story = this
             }
         },
         attachments = {

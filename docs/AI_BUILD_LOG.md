@@ -149,3 +149,13 @@ Checked: core 76 tests and relay 10 tests pass, the debug app builds, and the re
 - N is saved on the first paused frame where the other person goes from hidden (under 25% visible) to in view while the lean is at least 2 cm. It doesn't change if the user keeps leaning, or loses them and finds them again. It is cleared on replay, scrubbing, Play, or a change. This rule now lives in `core/LeanReveal.kt`, with tests in `LeanRevealTest` (core tests 77 -> 81).
 - That explains the Phase 6 gap: `pico-cli camera move` glides the head, so the cyclist appeared partway through the 8 cm move, and the app reported the lean at that moment.
 - Seen in the emulator with the new example speeds: after "move right 8 centimeters", the panel read "They appeared after you leaned 7 cm." with 41% of the cyclist visible.
+
+### 4. Driver's-seat panels never cover the other person
+
+- New `core/SeatPanels.kt`. It works out the other person's bearing from the driver's eye on every frame, widened by their size (1 m reach) plus a 4° margin. It then puts both panels side by side, about 25° wide each, on whichever side is clear on every frame, at the angle closest to straight ahead (at least 15°). The app places them from where the user sat down, and again whenever the replay changes in the seat. At the table they go back to where they were.
+- Tests in `SeatPanelsTest` cover from the left, from the right, oncoming (car turning left), walkers, and every car movement with every crossing approach. Each checks that no panel overlaps the person on any frame (core tests 81 -> 86).
+- Seen in the emulator at the driver's-seat moment (`docs/screenshots/seat-panels-*.png`):
+  - from the left: panels at 15° and 45° right, cyclist's outline behind the left pillar clear
+  - from the right: panels at 15° and 45° left, cyclist visible on the right
+  - oncoming: panels at 43° and 73° left, cyclist ahead visible
+- The panel width (0.62 m for 520 dp) is estimated from screenshots, not read from the SDK. Later frames weren't screenshotted, since entering the seat always jumps to the moment. The unit tests cover every frame. The cyclist's-seat panels are unchanged. The lean screenshots were retaken with the panels moved.
