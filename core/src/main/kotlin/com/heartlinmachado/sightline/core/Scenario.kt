@@ -33,6 +33,8 @@ data class Scenario(
     val carStop: CarStop = CarStop.NO_STOP,
     /** How hard a stopped car pulls away, m/s². An estimate (see [DEFAULT_SETOFF_ACCEL]). */
     val setOffAccel: Double = DEFAULT_SETOFF_ACCEL,
+    /** Parked vehicles, hedges or walls. They block both people's views. */
+    val streetObjects: List<StreetObject> = emptyList(),
 )
 
 /**

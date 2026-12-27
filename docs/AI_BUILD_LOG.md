@@ -25,3 +25,18 @@ Did: tests first (`StopTest`, new cases in `StoryFormTest`), then:
 Changed an existing test helper: `StoryFormTest.form()` now sends `car_stop: NO_STOP` with `CAR_STOP` stated. Without it every old test would gain a `CAR_STOP` guess, which isn't what those tests are about. No assertion was weakened.
 
 Checked: 52 core tests pass. Seen in the emulator (through a local relay running the new prompt): story 0, "pulling out from the stop sign", came back STOPPED; the editor showed "Stopped, then went" and "Car: set off from a stop", the stop sign stood at the corner, and the replay said the cyclist was in view 6.0 s before meeting, with no lean offered, which matches Phase 0.
+
+### Phase 2: a true answer for every story
+
+Did, tests first (`VerdictTest`, more `StoryFormTest` cases):
+- Every cab blocker is tagged (left or right pillar, left or right mirror, car body). Each frame records what hid the other person: the nearest blocker on most blocked sight lines, or "outside the look range". Nothing is guessed from the angle.
+- Added the right wing mirror (a mirror image of the left) to the maths and to the model.
+- `Verdict` from the longest hidden stretch, with `MIN_HIDDEN_SECONDS` = 0.5: hidden by the car (names the part), hidden by something on the street (names it), behind you, or in view ("In this replay, nothing blocked your view…" plus "The app can't know about glare, distraction or other traffic"). Other causes are listed as "also hidden briefly by".
+- Street objects: `street_object` (NONE, PARKED_CAR, PARKED_VAN, HEDGE_OR_WALL) and side in the form, schema, prompt and editor. The placement rule was written before looking at any result: in the corner on the side the story gives, against a kerb (vehicles) or on the corner plot (hedge or wall), clear of both paths for the whole replay (tested for every movement, approach, type and side). Size and spot are always marked as estimates, and a slider moves the object back from the corner. Objects block both people's views.
+- The cyclist's seat now says what they "had a clear view of", computed, including street objects and whether the car was within a turn of their head. The fixed "hidden by the pillar" text is replaced by the real cause.
+- Each verdict has its own driver's-seat moment: the middle of the car-hidden stretch with a lean only if a lean of 40 cm or less would help; the last hidden frame before they come out from behind a street object; the middle of a behind-you stretch with "look over your shoulder"; or the first visible frame with a yellow glow around them.
+- The scene now draws the pillars and mirrors as the exact flat panels the maths uses (the old pillar was a 12 cm square beam that could look wider than the maths' 12 cm strip).
+
+Failed and fixed: entering a seat from a coroutine used a stale copy of the replay and paused at the previous scene's moment. Seat changes now read the current replay.
+
+Checked: 67 core tests pass. Seen in the emulator with debug-loaded forms: the pillar case (table headline "The left windscreen pillar hid the cyclist from you for 4.7 s", driver's seat paused at 0% "hidden by the left windscreen pillar"); a parked van on the right (headline "A parked van hid the cyclist from you for 1.2 s, and hid you from them", driver's seat paused at 0% "hidden by a parked van", cyclist's seat "had a clear view of your car for 4.3 of the last 5.7 seconds. A parked van hid it the rest of the time"); in view (paused at the first visible frame). Not seen in the emulator: the behind-you moment (no test story produces it; unit tested only). Problem left for Phase 7: in a seat, the control panel can cover someone approaching from the right.

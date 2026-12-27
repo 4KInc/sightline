@@ -12,6 +12,7 @@ class StoryFormTest {
         stated: List<String> = listOf("CAR_MOVEMENT", "ROAD_USER", "CAME_FROM", "CAR_STOP"),
         usable: Boolean = true, notSupported: String? = null, question: String? = null,
         stop: String? = "NO_STOP",
+        obj: String? = null, objSide: String? = null,
     ) = StoryForm.fromJson(
         MiniJson.write(
             mapOf(
@@ -20,6 +21,7 @@ class StoryFormTest {
                 "car_speed_kmh" to car, "other_speed_kmh" to other, "stated" to stated,
                 "question" to question, "summary" to "A near miss.",
             ) + (if (stop != null) mapOf("car_stop" to stop) else emptyMap())
+              + (if (obj != null) mapOf("street_object" to obj, "street_object_side" to objSide) else emptyMap())
         )
     )
 
@@ -101,6 +103,40 @@ class StoryFormTest {
             assertEquals(CarStop.NO_STOP, r.scenario.carStop)
             assertTrue(FormField.CAR_STOP in r.assumed)
         }
+    }
+
+    @Test fun parkedVanFromTheStoryIsPlacedOnItsSide() {
+        val r = form(from = "FROM_RIGHT", obj = "PARKED_VAN", objSide = "RIGHT").toResult() as StoryResult.Ready
+        val van = r.scenario.streetObjects.single()
+        assertEquals(StreetObjectType.PARKED_VAN, van.type)
+        assertEquals(Side.RIGHT, van.side)
+        assertTrue(van.centre.x > 0)
+        // Its size and spot are always estimates.
+        assertTrue(FormField.STREET_OBJECT in r.assumed)
+    }
+
+    @Test fun streetObjectWithNoSideGoesTowardsTheirApproachAsAGuess() {
+        val r = form(from = "FROM_LEFT", obj = "HEDGE_OR_WALL", objSide = "UNKNOWN").toResult() as StoryResult.Ready
+        assertEquals(Side.LEFT, r.scenario.streetObjects.single().side)
+        assertTrue(FormField.STREET_OBJECT in r.assumed)
+    }
+
+    @Test fun noStreetObjectMeansAnEmptyStreet() {
+        val r = form(obj = "NONE", objSide = "UNKNOWN").toResult() as StoryResult.Ready
+        assertTrue(r.scenario.streetObjects.isEmpty())
+        assertTrue(FormField.STREET_OBJECT !in r.assumed)
+        val old = form().toResult() as StoryResult.Ready // forms from before the field existed
+        assertTrue(old.scenario.streetObjects.isEmpty())
+    }
+
+    @Test fun streetObjectsFollowEditsToTheScene() {
+        val r = form(from = "FROM_RIGHT", obj = "PARKED_CAR", objSide = "RIGHT").toResult() as StoryResult.Ready
+        val moved = r.scenario.copy(otherApproach = OtherApproach.FROM_LEFT).replaceStreetObjects()
+        val o = moved.streetObjects.single()
+        val replay = buildReplay(moved)!!
+        assertTrue(replay.frames.none { o.overlapsCar(it.car, moved.cab) })
+        val back = r.scenario.withStreetObject(StreetObjectType.PARKED_CAR, Side.RIGHT, back = 4.0).streetObjects.single()
+        assertEquals(4.0, back.back, 0.0)
     }
 
     @Test fun schemaHasCarStop() {

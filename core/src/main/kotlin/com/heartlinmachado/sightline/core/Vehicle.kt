@@ -34,29 +34,39 @@ data class CabGeometry(
         return Quad(bottom - side, bottom + side, top + side, top - side)
     }
 
-    /** Everything in the cab that can hide something from the driver. */
-    fun blockers(): List<Quad> {
+    /** The left pillar as the flat strip the maths uses (the scene draws exactly this). */
+    fun leftPillarQuad(): Quad = pillar(leftPillarBottom, leftPillarTop)
+    fun rightPillarQuad(): Quad = pillar(mirrorX(leftPillarBottom), mirrorX(leftPillarTop))
+
+    /** Left wing mirror housing, a flat panel; the right one is its mirror image. */
+    val leftMirror: Quad = Quad(
+        Vec3(-1.05, 0.98, 0.80), Vec3(-0.85, 0.98, 0.85),
+        Vec3(-0.85, 1.14, 0.85), Vec3(-1.05, 1.14, 0.80),
+    )
+    val rightMirror: Quad get() = leftMirror.map(::mirrorX)
+
+    /** Everything in the cab that can hide something from the driver, each tagged with what it is. */
+    fun taggedBlockers(): List<Blocker> {
         val w = halfWidth
         val b = beltline
         val f = frontOfCabin
         val r = rearOfCabin
-        val list = mutableListOf<Quad>()
-        list += pillar(leftPillarBottom, leftPillarTop)
-        list += pillar(mirrorX(leftPillarBottom), mirrorX(leftPillarTop))
-        // Door panels and dashboard: everything below the window line.
-        list += Quad(Vec3(-w, 0.0, r), Vec3(-w, 0.0, f), Vec3(-w, b, f), Vec3(-w, b, r))
-        list += Quad(Vec3(w, 0.0, r), Vec3(w, 0.0, f), Vec3(w, b, f), Vec3(w, b, r))
-        list += Quad(Vec3(-w, 0.0, f), Vec3(w, 0.0, f), Vec3(w, b, f), Vec3(-w, b, f))
-        // Roof.
         val t = roofHeight
-        list += Quad(Vec3(-w, t, r), Vec3(w, t, r), Vec3(w, t, leftPillarTop.z), Vec3(-w, t, leftPillarTop.z))
-        // Left wing mirror housing.
-        list += Quad(
-            Vec3(-1.05, 0.98, 0.80), Vec3(-0.85, 0.98, 0.85),
-            Vec3(-0.85, 1.14, 0.85), Vec3(-1.05, 1.14, 0.80),
+        return listOf(
+            Blocker(leftPillarQuad(), BlockerKind.LEFT_PILLAR),
+            Blocker(rightPillarQuad(), BlockerKind.RIGHT_PILLAR),
+            // Door panels and dashboard: everything below the window line.
+            Blocker(Quad(Vec3(-w, 0.0, r), Vec3(-w, 0.0, f), Vec3(-w, b, f), Vec3(-w, b, r)), BlockerKind.CAR_BODY),
+            Blocker(Quad(Vec3(w, 0.0, r), Vec3(w, 0.0, f), Vec3(w, b, f), Vec3(w, b, r)), BlockerKind.CAR_BODY),
+            Blocker(Quad(Vec3(-w, 0.0, f), Vec3(w, 0.0, f), Vec3(w, b, f), Vec3(-w, b, f)), BlockerKind.CAR_BODY),
+            Blocker(Quad(Vec3(-w, t, r), Vec3(w, t, r), Vec3(w, t, leftPillarTop.z), Vec3(-w, t, leftPillarTop.z)), BlockerKind.CAR_BODY),
+            Blocker(leftMirror, BlockerKind.LEFT_MIRROR),
+            Blocker(rightMirror, BlockerKind.RIGHT_MIRROR),
         )
-        return list
     }
+
+    /** The same shapes without tags. */
+    fun blockers(): List<Quad> = taggedBlockers().map { it.quad }
 
     /** Points on the car's outside that someone else could see (corners and roof). */
     fun bodyPoints(): List<Vec3> {
@@ -68,6 +78,18 @@ data class CabGeometry(
         )
     }
 }
+
+/** What part of the car (or street) hid someone. */
+enum class BlockerKind(val label: String) {
+    LEFT_PILLAR("the left windscreen pillar"),
+    RIGHT_PILLAR("the right windscreen pillar"),
+    LEFT_MIRROR("the left wing mirror"),
+    RIGHT_MIRROR("the right wing mirror"),
+    CAR_BODY("the car's own body (door, dashboard or roof)"),
+    STREET_OBJECT("something on the street"),
+}
+
+data class Blocker(val quad: Quad, val kind: BlockerKind)
 
 enum class RoadUserKind(val eyeHeight: Double, val length: Double, val label: String) {
     CYCLIST(1.60, 1.75, "cyclist"),

@@ -23,6 +23,9 @@ import com.heartlinmachado.sightline.core.Movement
 import com.heartlinmachado.sightline.core.OtherApproach
 import com.heartlinmachado.sightline.core.RoadUserKind
 import com.heartlinmachado.sightline.core.Scenario
+import com.heartlinmachado.sightline.core.Side
+import com.heartlinmachado.sightline.core.StreetObjectType
+import com.heartlinmachado.sightline.core.withStreetObject
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.Slider
 import com.pico.spatial.ui.design.Text
@@ -75,6 +78,26 @@ fun SceneEditor(
         Detail("They came", approachLabel(scenario.otherApproach), FormField.CAME_FROM in assumed) {
             onEdit(scenario.copy(otherApproach = next(scenario.otherApproach)), FormField.CAME_FROM)
         }
+        val obj = scenario.streetObjects.firstOrNull()
+        Detail("On the street", streetLabel(obj?.type, obj?.side), FormField.STREET_OBJECT in assumed, guessText = "size and spot estimated") {
+            val options = listOf(StreetObjectType.NONE to Side.LEFT) +
+                listOf(StreetObjectType.PARKED_CAR, StreetObjectType.PARKED_VAN, StreetObjectType.HEDGE_OR_WALL)
+                    .flatMap { t -> listOf(t to Side.LEFT, t to Side.RIGHT) }
+            val cur = options.indexOfFirst { it.first == (obj?.type ?: StreetObjectType.NONE) && (obj == null || it.second == obj.side) }
+            val (t, side) = options[(cur + 1) % options.size]
+            onEdit(scenario.withStreetObject(t, side), FormField.STREET_OBJECT)
+        }
+        if (obj != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("How far back from the corner: %.0f m".format(obj.back), fontSize = 15.sp)
+                Slider(
+                    value = obj.back.toFloat(),
+                    onValueChange = { onEdit(scenario.withStreetObject(obj.type, obj.side, Math.round(it).toDouble()), FormField.STREET_OBJECT) },
+                    valueRange = 0f..10f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         if (!crosses) {
             Text("With these choices their paths don't cross. Change what the car did or where they came from.", fontSize = 15.sp)
         }
@@ -106,11 +129,11 @@ fun SceneEditor(
 }
 
 @Composable
-private fun Detail(label: String, value: String, guess: Boolean, onTap: () -> Unit) {
+private fun Detail(label: String, value: String, guess: Boolean, guessText: String = "guess", onTap: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, modifier = Modifier.width(110.dp))
         Button(onClick = onTap) { Text(value) }
-        if (guess) GuessTag()
+        if (guess) GuessTag(guessText)
     }
 }
 
@@ -143,6 +166,12 @@ private fun movementLabel(m: Movement) = when (m) {
     Movement.STRAIGHT -> "Went straight on"
     Movement.LEFT -> "Turned left"
     Movement.RIGHT -> "Turned right"
+}
+
+private fun streetLabel(t: StreetObjectType?, side: Side?): String {
+    if (t == null || t == StreetObjectType.NONE) return "Nothing in the way"
+    val where = if (side == Side.LEFT) "on your left" else "on your right"
+    return "${t.label.replaceFirstChar { it.uppercase() }}, $where"
 }
 
 private fun stopLabel(s: CarStop) = when (s) {

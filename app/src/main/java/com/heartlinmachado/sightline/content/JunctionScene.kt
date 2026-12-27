@@ -4,7 +4,10 @@ import com.heartlinmachado.sightline.core.CabGeometry
 import com.heartlinmachado.sightline.core.FourWayStop
 import com.heartlinmachado.sightline.core.Frame
 import com.heartlinmachado.sightline.core.Pose
+import com.heartlinmachado.sightline.core.Quad
 import com.heartlinmachado.sightline.core.RoadUserKind
+import com.heartlinmachado.sightline.core.StreetObject
+import com.heartlinmachado.sightline.core.StreetObjectType
 import com.heartlinmachado.sightline.core.Vec3
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
@@ -79,6 +82,23 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     }
 
     private val stopMarks = Entity()
+    private val streetRoot = Entity()
+    private val streetMats = mapOf(
+        StreetObjectType.PARKED_CAR to mat(0.55f, 0.58f, 0.62f),
+        StreetObjectType.PARKED_VAN to mat(0.88f, 0.88f, 0.84f),
+        StreetObjectType.HEDGE_OR_WALL to mat(0.22f, 0.45f, 0.20f),
+    )
+    private val streetShown = mutableListOf<Entity>()
+
+    /** A soft yellow glow around the other road user, for the moment they first come into view. */
+    private val halo = ModelEntity(
+        MeshResource.createSphere(radius = 1.1f),
+        UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(Color4(1f, 0.85f, 0.2f, 1f))
+            setOpacity(0.28f)
+            setDepthWrite(false)
+        },
+    )
 
     /** Show the stop line and sign on the driver's approach. */
     var driverStop: Boolean = true
@@ -108,6 +128,9 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         sightLine = beam(Vector3(0f), Vector3(0f, 1f, 0f), 0.04f, seen)
         hiddenLine = beam(Vector3(0f), Vector3(0f, 1f, 0f), 0.04f, hidden)
         hiddenLine.enabled = false
+        root.addChild(streetRoot)
+        halo.enabled = false
+        root.addChild(halo)
         root.addChild(car)
         root.addChild(other)
         root.addChild(ghost)
@@ -172,15 +195,10 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
                 it.place(Vector3(0f, 0.25f + (belt - 0.25f) / 2, 0f))
             },
         )
-        // Pillars and roof, laid along the same lines the visibility maths uses.
-        fun s(v: Vec3) = v.toScene()
-        val lb = c.leftPillarBottom
+        // Pillars: the exact flat strips the visibility maths uses, so what you see is what it counts.
+        car.addChild(flatPanel(c.leftPillarQuad(), trim))
+        car.addChild(flatPanel(c.rightPillarQuad(), trim))
         val lt = c.leftPillarTop
-        val rb = Vec3(-lb.x, lb.y, lb.z)
-        val rt = Vec3(-lt.x, lt.y, lt.z)
-        val pw = c.pillarWidth.toFloat()
-        car.addChild(beam(s(lb), s(lt), pw, trim))
-        car.addChild(beam(s(rb), s(rt), pw, trim))
         val roofFront = lt.z
         val roofBack = c.rearOfCabin
         val roofLen = (roofFront - roofBack).toFloat()
@@ -195,8 +213,39 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
                 beam(Vector3(x, belt, -roofBack.toFloat()), Vector3(x, c.roofHeight.toFloat(), -roofBack.toFloat()), 0.14f, trim),
             )
         }
-        // Wing mirror.
-        car.addChild(box(Vector3(0.2f, 0.16f, 0.06f), trim).also { it.place(Vector3(-0.95f, 1.06f, -0.82f)) })
+        // Wing mirrors, the same panels the maths uses.
+        car.addChild(flatPanel(c.leftMirror, trim, thickness = 0.06f))
+        car.addChild(flatPanel(c.rightMirror, trim, thickness = 0.06f))
+    }
+
+    /** A thin box covering the flat four-cornered panel [q] (car frame), [thickness] deep. */
+    private fun flatPanel(q: Quad, m: UnlitMaterial, thickness: Float = 0.015f): Entity {
+        val p0 = q.p0.toScene(); val p1 = q.p1.toScene(); val p3 = q.p3.toScene(); val p2 = q.p2.toScene()
+        fun sub(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
+        fun len(v: Vector3) = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+        fun norm(v: Vector3) = len(v).let { Vector3(v.x / it, v.y / it, v.z / it) }
+        fun cross(a: Vector3, b: Vector3) = Vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+        val width = sub(p1, p0); val up = sub(p3, p0)
+        val xa = norm(width)
+        val za = norm(cross(xa, up))
+        val ya = cross(za, xa)
+        val centre = Vector3((p0.x + p1.x + p2.x + p3.x) / 4, (p0.y + p1.y + p2.y + p3.y) / 4, (p0.z + p1.z + p2.z + p3.z) / 4)
+        return box(Vector3(len(width), len(up), thickness), m).also { it.place(centre, quatFromBasis(xa, ya, za)) }
+    }
+
+
+    /** Draw the parked vehicles, hedges and walls that the maths uses to block both views. */
+    fun setStreetObjects(objects: List<StreetObject>) {
+        for (e in streetShown) streetRoot.removeChild(e)
+        streetShown.clear()
+        for (o in objects) {
+            val m = streetMats[o.type] ?: continue
+            val e = box(Vector3(o.sizeX.toFloat(), o.height.toFloat(), o.sizeZ.toFloat()), m).also {
+                it.place(Vec3(o.centre.x, o.height / 2, o.centre.z).toScene())
+            }
+            streetRoot.addChild(e)
+            streetShown += e
+        }
     }
 
     private fun applyKind() {
@@ -240,9 +289,11 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
      * In the driver's seat the line starts a little ahead of the eye so it doesn't fill the view,
      * and a red outline shows where a hidden road user really is.
      */
-    fun show(f: Frame, eye: Vec3, driverSees: Double, inDriverSeat: Boolean = false, inOtherSeat: Boolean = false) {
+    fun show(f: Frame, eye: Vec3, driverSees: Double, inDriverSeat: Boolean = false, inOtherSeat: Boolean = false, highlight: Boolean = false) {
         placePose(car, f.car)
         placePose(other, f.other)
+        halo.enabled = highlight
+        if (highlight) halo.place(f.other.toWorld(Vec3(0.0, 1.0, 0.0)).toScene())
         placePose(ghost, f.other)
         val targetCore = f.other.toWorld(Vec3(0.0, 1.1, 0.0))
         val target = if (inOtherSeat) {
