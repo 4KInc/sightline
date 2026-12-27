@@ -103,3 +103,17 @@ Problem left for Phase 7: in the table view the lower "change one thing" box is 
 `pico-cli camera move` moves the emulator's head pose, and the app reads it as a real lean. To check, I paused the first example at the pillar moment and moved the head. Moving forward 25 cm and left 15 cm registered a lean but put the pillar back in the way. Moving 8 cm toward the middle of the car showed "There they are. You leaned 5 cm." with 75% of the cyclist in view. `scripts/demo-lean.sh` repeats this and saves `docs/screenshots/lean-before.png` and `lean-after.png`.
 
 Not explained: the camera was told 8 cm and the app reports 5 cm. My guess is that the app measures from where the head was when the seat was entered, and the emulator pose had already drifted, but I didn't check this. Not tried on a real headset.
+
+### Phase 7: polish (partly done)
+
+Done and seen in the emulator:
+- **Panels:** the table panel no longer cuts off its last rows. The SDK attachment seems to cap the height, so I tightened the spacing, dropped the live "You can see N%" line at the table (the headline already says what was hidden; the line stays in the driver's seat), and merged the change-one-thing hint into one line. All three examples now fit.
+- **First run:** the three one-tap examples are on the first screen (Phase 4), and the starting scene's title no longer says "four-way stop" for a scene with no stop.
+- **The reveal:** the pillars and mirrors are drawn as the exact panels the maths uses, and the in-view moment highlights the person (Phase 2).
+
+Not done, with reasons:
+- **Sound and better 3D models:** both need outside files (sound effects, car and bike models). I didn't download any without asking, so there's no `docs/CREDITS.md` yet. A decision for the user.
+- **Lit materials:** the scene still uses unlit materials. I didn't check the SDK's lit material API against the current scene, so I'd rather not change every material without a way to compare.
+- **Comfort:** no change beyond the existing fade when entering a seat.
+- **Frame time:** not measured. `dumpsys gfxinfo` reports 0 frames for this app because the spatial renderer runs outside Android's normal UI pipeline, and I have no "before" number.
+- **In-seat panel position:** in the driver's seat the control panel sits on the right and can cover someone approaching from the right (seen in the van example). Not moved yet.

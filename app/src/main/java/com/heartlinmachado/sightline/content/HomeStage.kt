@@ -595,8 +595,8 @@ private fun ControlPanel(
     onChange: (Change) -> Unit,
 ) {
     Column(
-        modifier = Modifier.width(520.dp).background(PanelColor, RoundedCornerShape(28.dp)).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.width(520.dp).background(PanelColor, RoundedCornerShape(28.dp)).padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val placement = when {
             searching -> "Looking for a table in your room…"
@@ -641,7 +641,8 @@ private fun ControlPanel(
             modifier = Modifier.fillMaxWidth(),
         )
         val pct = (liveSees * 100).toInt()
-        if (mode != ViewMode.OTHER) Text(
+        // At the table the headline already says what was hidden; the live percentage is for the seats.
+        if (mode == ViewMode.DRIVER) Text(
             if (liveSees < Replay.HIDDEN_BELOW && liveCause != null) "You can see $pct% of $who: hidden by ${causeLabel(liveCause)}"
             else "You can see $pct% of $who",
             fontSize = 20.sp,
@@ -652,7 +653,7 @@ private fun ControlPanel(
         }
         if (mode == ViewMode.TABLE) ChangeBox(who, change, hint, toldOutcome, outcome, onChange)
         if (mode == ViewMode.TABLE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(placement, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            Text(placement, fontSize = 14.sp, modifier = Modifier.weight(1f))
             if (!searching && spotSource != TableSpot.Source.TABLE) Button(onClick = onFindTable) { Text("Find my table") }
         }
     }
@@ -825,9 +826,9 @@ private fun ChangeBox(
                 Button(onClick = { onChange(c) }) { Text(if (c == change) "• $label" else label) }
             }
         }
-        Text("As told, ${who} came " + inViewText(told, "you met"), fontSize = 16.sp)
+        Text("Change one thing and replay the same moment. As told, ${who} came " + inViewText(told, "you met"), fontSize = 15.sp)
         when (change) {
-            Change.AS_TOLD -> Text("Change one thing and replay the same moment.", fontSize = 16.sp)
+            Change.AS_TOLD -> {}
             Change.LEAN -> Text(
                 "Leaning ${hint?.cm} cm ${hint?.direction?.label} the whole way: " + inViewText(now, "you met"),
                 fontSize = 16.sp,
