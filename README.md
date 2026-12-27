@@ -1,12 +1,31 @@
-# Sightline
+# Both Seats
 
 Describe a near miss at a junction, then sit in both seats and see who could see whom.
 
-Work in progress for the Build with AI - PICO Space Program (PICO Spatial SDK 6.3.4, Kotlin).
+Work in progress for the Build with AI - PICO Space Program (PICO Spatial SDK 6.3.4, Kotlin). The code, package and repository still use the working name `sightline`.
+
+## What it tells you
+
+You tell the story by typing or speaking. The story reader (Claude, through a small relay) fills in a fixed form: what the car did, who else was there, where they came from, whether the car stopped, and anything parked or growing on the corner. Plain Kotlin then builds the junction and works out, frame by frame, what each person could see. The AI never decides visibility.
+
+Every story gets one of four answers, worked out from the replay:
+- **Hidden by the car:** names the part (left or right windscreen pillar, a wing mirror, the car body) and for how long.
+- **Hidden by something on the street:** a parked car, a parked van, or a hedge or wall. These block both views, so it also says the other person couldn't see you.
+- **Behind you:** outside what you can see by turning your head. The app doesn't model mirrors and says so.
+- **In view:** "In this replay, nothing blocked your view", with how long they were visible, and a note that the app can't know about glare, distraction or other traffic.
+
+Each answer has its own moment in the driver's seat: a pause where the pillar hid them, with a lean only when a small one would help; a pause just before they come out from behind the van; a nudge to look over your shoulder; or a highlight when they first came into view. From their seat, the app says what they had a clear view of. It never says who was at fault, and anything the story didn't say is shown as a guess you can change. When speeds were guessed, the headline also says how many likely speed combinations give the same answer.
+
+**Try it without typing:** the first screen has three examples (a cyclist from the left, a cyclist behind a parked van, someone crossing on foot). Each lands a different answer. Their story-reader answers are saved in the app, so they work offline. Screenshots of each are in [`docs/screenshots/`](docs/screenshots/).
+
+- How the story reader scores on 27 hand-written stories: [`docs/EVAL.md`](docs/EVAL.md)
+- Building a release APK: [`docs/RELEASE.md`](docs/RELEASE.md)
+- How this was built with AI, step by step: [`docs/AI_BUILD_LOG.md`](docs/AI_BUILD_LOG.md)
+- Filming the lean on the emulator: `scripts/demo-lean.sh`
 
 ## What works so far
 
-- `core/`: plain Kotlin, no headset needed. A four-way stop, one car and one cyclist or
+- `core/`: plain Kotlin, no headset needed. A crossroads (with a stop line only on the side where the story has one), one car and one cyclist or
   pedestrian, the car's pillars and window line, and line-of-sight checks from the
   driver's eye. Run `./gradlew :core:test`.
 - `app/`: a PICO Stage app. The junction model sits in front of you; buttons put you
@@ -25,8 +44,8 @@ Work in progress for the Build with AI - PICO Space Program (PICO Spatial SDK 6.
 ## Looking around the pillar
 
 - Stepping into the driver's seat fades the view to dark and back (under half a second) and
-  stops the replay in the middle of the longest stretch where the pillar hid the other road
-  user. "Go to when they were hidden" jumps back there after you play or scrub.
+  stops the replay at the moment that fits the answer (see "What it tells you" above). A
+  button jumps back there after you play or scrub.
 - The panel shows how far you have moved your head from where you sat down. When leaning
   brings them into view (a quarter of their body or more), it says "There they are. You leaned
   N cm."

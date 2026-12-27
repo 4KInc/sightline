@@ -117,3 +117,12 @@ Not done, with reasons:
 - **Comfort:** no change beyond the existing fade when entering a seat.
 - **Frame time:** not measured. `dumpsys gfxinfo` reports 0 frames for this app because the spatial renderer runs outside Android's normal UI pipeline, and I have no "before" number.
 - **In-seat panel position:** in the driver's seat the control panel sits on the right and can cover someone approaching from the right (seen in the van example). Not moved yet.
+
+### Phase 8: shown as "Both Seats"
+
+- The app name and every user-visible "Sightline" now read "Both Seats". The package, app ID, modules, `X-Sightline-Token` header, theme, log tags, secret names and the Cloud Run service are unchanged.
+- Deleted two template leftovers after checking nothing used them: `assets/box.usdz` and the `hello` string. The 3D icon images look like leftovers but the manifest uses them for the launcher icon, so they stay.
+- README: new title, a "What it tells you" section covering the four answers, the examples and links to the eval, release and build-log docs.
+- No license added: that's for the user to decide.
+
+Checked: core 76 tests and relay 10 tests pass, the debug app builds, and the renamed text shows in the emulator.

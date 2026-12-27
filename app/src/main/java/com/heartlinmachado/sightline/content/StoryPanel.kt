@@ -88,7 +88,7 @@ fun StoryPanel(
                         (ctx as? android.app.Activity)?.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 8)
                         repeat(60) { if (!granted()) kotlinx.coroutines.delay(500) }
                     }
-                    if (!granted()) { status = StoryStatus.Failed("Sightline needs the microphone to hear your story. You can type it instead."); return@launch }
+                    if (!granted()) { status = StoryStatus.Failed("Both Seats needs the microphone to hear your story. You can type it instead."); return@launch }
                     stopListening = false
                     status = StoryStatus.Listening(0)
                     VoiceRecorder.record(shouldStop = { stopListening }) { status = StoryStatus.Listening(it) }
@@ -101,7 +101,7 @@ fun StoryPanel(
             status = StoryStatus.Hearing
             status = try {
                 val heard = RelayClient.transcribe(pcm, VoiceRecorder.RATE)
-                if (heard.isBlank()) StoryStatus.Failed("Sightline didn't catch any words. Try again a little closer, or type it.")
+                if (heard.isBlank()) StoryStatus.Failed("Both Seats didn't catch any words. Try again a little closer, or type it.")
                 else { onStory(listOf(story.trim(), heard).filter { it.isNotEmpty() }.joinToString(" ")); StoryStatus.Heard }
             } catch (e: RelayClient.RelayException) {
                 StoryStatus.Failed(e.message ?: "Something went wrong.")
@@ -174,7 +174,7 @@ fun StoryPanel(
             StoryStatus.Sending -> Text("Reading your story…")
             is StoryStatus.Listening -> Text("Listening… ${s.seconds} s. Tap Stop when you're done.", fontSize = 20.sp)
             StoryStatus.Hearing -> Text("Writing down what you said…")
-            StoryStatus.Heard -> Text("Here's what Sightline heard. Fix anything that's wrong, then tap Show me.")
+            StoryStatus.Heard -> Text("Here's what Both Seats heard. Fix anything that's wrong, then tap Show me.")
             is StoryStatus.Asking -> {
                 Text(s.question, fontSize = 20.sp)
                 TextField(
@@ -185,14 +185,14 @@ fun StoryPanel(
                 )
                 Button(onClick = { send(question = s.question, reply = answer) }, enabled = answer.isNotBlank()) { Text("Answer") }
             }
-            is StoryStatus.TurnedDown -> Text("Sightline can't show this one yet. ${s.reason}")
+            is StoryStatus.TurnedDown -> Text("Both Seats can't show this one yet. ${s.reason}")
             is StoryStatus.Failed -> Text(s.message)
             StoryStatus.Built -> Text("Here's the scene.")
         }
         }
 
         Text(
-            "If you speak, the recording goes to Google's speech-to-text to write it down. The story goes to Anthropic's Claude to build the scene. Sightline saves neither.",
+            "If you speak, the recording goes to Google's speech-to-text to write it down. The story goes to Anthropic's Claude to build the scene. Both Seats saves neither.",
             fontSize = 14.sp,
         )
     }

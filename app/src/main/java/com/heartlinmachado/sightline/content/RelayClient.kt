@@ -35,7 +35,7 @@ object RelayClient {
     }
 
     private const val UNREACHABLE =
-        "Sightline can't reach its story reader right now. Check the headset's internet connection and try again, or tap one of the examples: they work offline."
+        "Both Seats can't reach its story reader right now. Check the headset's internet connection and try again, or tap one of the examples: they work offline."
 
     private suspend fun post(path: String, body: String): Map<*, *> =
         withContext(Dispatchers.IO) {

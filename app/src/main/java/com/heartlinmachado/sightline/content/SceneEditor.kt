@@ -51,7 +51,7 @@ fun SceneEditor(
         modifier = Modifier.width(520.dp).background(PanelColor, RoundedCornerShape(28.dp)).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(if (fromStory) "What Sightline understood" else "The scene", fontSize = 20.sp)
+        Text(if (fromStory) "What Both Seats understood" else "The scene", fontSize = 20.sp)
         Text(
             if (fromStory) "Tap a detail to change it. Guesses are marked until you change or confirm them."
             else "Tap a detail to change it, or press Tell a story to describe your own.",
