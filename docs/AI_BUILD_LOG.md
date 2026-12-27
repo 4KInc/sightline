@@ -194,3 +194,16 @@ Checked: core 76 tests and relay 10 tests pass, the debug app builds, and the re
 - Everything stays within the space the visibility maths samples: up to about 1.75 m (the top sample is 1.70 m) and within the bike's 1.75 m length. The red see-through copy shown through the pillar uses the same shapes.
 - New debug-only view `sightline_debug CLOSE:n:t` stands you 3.2 m to the side of the cyclist or walker at life size, for screenshots.
 - Before and after (cyclist, then walker): `docs/screenshots/polish-3-figures-*.png`.
+
+**6d. Street and surroundings.** New `core/StreetLook.kt` lays out the street:
+- **Near the junction** (the 80 m square the table shows): dashed centre lines, edge lines, kerbs and pavements along every road, and grass on the corners out to 15 m. All of it is 0.15 m tall or lower.
+- **In the seats only:** the roads run on to 175 m with pavements and grass, buildings line the far ends of both roads, and trees stand out in the grass.
+
+The maths knows only the street objects in the story, so the drawn street must never block a sight line. `StreetLookTest` enforces that in two ways:
+- Nothing near is taller than 0.3 m. The lowest point the maths samples is 0.35 m up, so nothing that low can block a sight line.
+- Anything taller sits where |x| + |z| is more than 160 m. The test works out the furthest any car or road user gets, across every movement, approach, kind, stop and speed limit (154.5 m), and checks there's room to spare.
+
+It also checks that nothing but road and lines sits on the road, and that the table model stays inside 40 m. The old solid centre lines and 6 m corner blocks are gone. Core tests 91 -> 95.
+
+- **Not counted by the maths:** the stop-sign post (6 cm wide, 2.1 m tall) on the driver's corner, from Phase 1. It is drawn but not counted.
+- **Seen in the emulator:** the table, the driver's seat and the cyclist's seat, before and after (`docs/screenshots/polish-4-street-*.png`). At first the corner grass filled the whole 80 m square at the table and covered the room, so the table now shows only 15 m of it.

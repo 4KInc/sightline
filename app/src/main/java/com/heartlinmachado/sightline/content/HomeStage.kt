@@ -590,6 +590,7 @@ private fun applyCloseup(scene: JunctionScene, f: Frame, head: () -> Pair<Vector
         setQuaternion(yawQuat(psi))
         setScaleVector(Vector3(1f))
     }
+    scene.showFar = true
     scene.show(f, f.driverEye, f.driverSees)
     return f.driverSees to f.hiddenBy
 }
@@ -611,6 +612,7 @@ private fun applyView(
 ): Pair<Double, HiddenBy?> {
     when (mode) {
         ViewMode.TABLE -> {
+            scene.showFar = false
             scene.root.components[TransformComponent::class.java]?.apply {
                 setPosition(spot.position)
                 setQuaternion(yawQuat(spot.yaw))
@@ -620,6 +622,7 @@ private fun applyView(
             return f.driverSees to f.hiddenBy
         }
         ViewMode.DRIVER, ViewMode.OTHER -> {
+            scene.showFar = true
             val s = seat ?: return f.driverSees to f.hiddenBy
             val pose = if (mode == ViewMode.DRIVER) f.car else f.other
             val eyeCore = if (mode == ViewMode.DRIVER) f.driverEye

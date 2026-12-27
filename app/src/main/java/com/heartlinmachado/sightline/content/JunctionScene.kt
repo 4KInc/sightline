@@ -83,6 +83,12 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     }
 
     private val stopMarks = Entity()
+    /** The street beyond the table model: roads running on, buildings and trees. Seats only. */
+    private val farRoot = Entity().apply { enabled = false }
+
+    /** Show the far street (in the seats) or not (at the table, where it would spill off the table). */
+    var showFar: Boolean = false
+        set(v) { if (v != field) { field = v; farRoot.enabled = v } }
     private val streetRoot = Entity()
     private val streetMats = mapOf(
         StreetObjectType.PARKED_CAR to mat(0.55f, 0.58f, 0.62f),
@@ -156,13 +162,28 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         root.addChild(box(Vector3(w, 0.02f, arm * 2), asphalt).also { it.place(Vector3(0f, 0.01f, 0f)) })
         root.addChild(box(Vector3(arm * 2, 0.02f, w), asphalt).also { it.place(Vector3(0f, 0.011f, 0f)) })
         val h = FourWayStop.HALF_ROAD.toFloat()
-        // Centre lines outside the junction box, and a stop line on each approach.
-        for (sign in listOf(-1f, 1f)) {
-            val mid = sign * (h + (arm - h) / 2)
-            val len = arm - h
-            root.addChild(box(Vector3(0.12f, 0.025f, len), paint).also { it.place(Vector3(0f, 0.012f, mid)) })
-            root.addChild(box(Vector3(len, 0.025f, 0.12f), paint).also { it.place(Vector3(mid, 0.012f, 0f)) })
+        // Lines, kerbs, pavements and grass, and in the seats the roads running on to buildings and
+        // trees: laid out in core so nothing near is tall enough to block a sight line (StreetLookTest).
+        val streetMats = mapOf(
+            com.heartlinmachado.sightline.core.StreetPart.ROAD to asphalt,
+            com.heartlinmachado.sightline.core.StreetPart.LINE to paint,
+            com.heartlinmachado.sightline.core.StreetPart.KERB to mat(0.72f, 0.72f, 0.69f),
+            com.heartlinmachado.sightline.core.StreetPart.PAVEMENT to mat(0.58f, 0.58f, 0.56f),
+            com.heartlinmachado.sightline.core.StreetPart.GRASS to mat(0.33f, 0.50f, 0.27f),
+            com.heartlinmachado.sightline.core.StreetPart.BUILDING to mat(0.80f, 0.76f, 0.70f),
+            com.heartlinmachado.sightline.core.StreetPart.BUILDING_ALT to mat(0.66f, 0.60f, 0.56f),
+            com.heartlinmachado.sightline.core.StreetPart.TRUNK to mat(0.36f, 0.26f, 0.18f),
+            com.heartlinmachado.sightline.core.StreetPart.CANOPY to mat(0.20f, 0.40f, 0.20f),
+        )
+        for (b in com.heartlinmachado.sightline.core.streetLook()) {
+            val e = box(
+                Vector3((b.x1 - b.x0).toFloat(), (b.y1 - b.y0).toFloat(), (b.z1 - b.z0).toFloat()),
+                streetMats.getValue(b.part),
+            )
+            e.place(Vec3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2).toScene())
+            (if (b.far) farRoot else root).addChild(e)
         }
+        root.addChild(farRoot)
         // A stop line and sign only on the driver's own approach, and only when the story had one.
         // (Core frame: the driver comes from the south, so scene z is positive.) No other
         // approach is drawn with a stop, because the story doesn't tell us about them.
@@ -178,15 +199,6 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             },
         )
         root.addChild(stopMarks)
-        // Corner blocks so the junction reads as a street corner from above.
-        for (sx in listOf(-1f, 1f)) for (sz in listOf(-1f, 1f)) {
-            val size = 6f
-            root.addChild(
-                box(Vector3(size, 0.15f, size), kerb).also {
-                    it.place(Vector3(sx * (h + size / 2), 0.075f, sz * (h + size / 2)))
-                },
-            )
-        }
     }
 
     private fun buildCar() {
