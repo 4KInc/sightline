@@ -184,6 +184,11 @@ fun HomeStage() {
     }
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val sounds = remember { Sounds(ctx) }
+    DisposableEffect(sounds) { onDispose { sounds.release() } }
+    var soundOn by remember { mutableStateOf(sounds.on) }
+    // The chime plays once, when a lean first shows them.
+    LaunchedEffect(revealedCm) { if (revealedCm != null) sounds.reveal() }
     LaunchedEffect(Unit) { searchTick++ }
     LaunchedEffect(searchTick) {
         if (searchTick == 0) return@LaunchedEffect
@@ -274,6 +279,7 @@ fun HomeStage() {
         val outMs = total * 4 / 9
         val inMs = total - outMs
         switching = true
+        sounds.seatChange()
         scope.launch {
             val start = System.nanoTime()
             while (true) {
@@ -546,6 +552,8 @@ fun HomeStage() {
                     change = change,
                     toldOutcome = toldOutcome,
                     outcome = outcome,
+                    soundOn = soundOn,
+                    onSound = { soundOn = !soundOn; sounds.on = soundOn },
                     onChange = { c -> if (c != change) { change = c; t = 0.0; playing = true; reveal.reset(); revealedCm = null } },
                 )
             }
@@ -641,6 +649,8 @@ private fun ControlPanel(
     change: Change,
     toldOutcome: Outcome?,
     outcome: Outcome?,
+    soundOn: Boolean,
+    onSound: () -> Unit,
     onChange: (Change) -> Unit,
 ) {
     Column(
@@ -678,6 +688,7 @@ private fun ControlPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onPlay) { Text(if (playing) "Pause" else "Play") }
             Button(onClick = onRestart) { Text("Replay") }
+            Button(onClick = onSound) { Text(if (soundOn) "Sound on" else "Sound off") }
         }
         Text(
             if (change == Change.WAIT) "%.1f s before they reached your path".format(end + replay.stopShortBy - t)

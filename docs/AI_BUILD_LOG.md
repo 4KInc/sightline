@@ -183,3 +183,7 @@ Checked: core 76 tests and relay 10 tests pass, the debug app builds, and the re
 - headlights and wheels
 
 `CarLookTest` fires rays from the driver's eye and from five eyes moved 5 cm (about 61,000 rays) out to 95° each side. It checks that nothing the drawn car hides is visible to the maths. The old single box fails this test; the new car passes. Pillars and mirrors are still drawn from the exact maths quads. The rear pillars are only drawn, not counted, and sit behind the driver, outside what the answers look at. Core tests 88 -> 91. Before and after: `docs/screenshots/polish-1-interior-*.png`.
+
+**6b. Sounds and mute.** A soft whoosh when moving between the table and a seat, and a gentle two-note chime the first time a lean shows them. Both are made from scratch by `scripts/make_sounds.py` (no downloads), and listed in `docs/CREDITS.md`. A "Sound on / Sound off" button sits next to Play and Replay in every view, and the setting is remembered.
+- Checked in the emulator's audio log: the 0.45 s whoosh (19,845 samples) played at both seat changes, and the 0.9 s chime (39,690 samples) played when the lean revealed the cyclist.
+- With the setting saved as off, the button read "Sound off" and no whoosh played. The button itself wasn't tapped in the emulator (the command line can't tap 3D panels). Before and after: `docs/screenshots/polish-2-sound-*.png`.
