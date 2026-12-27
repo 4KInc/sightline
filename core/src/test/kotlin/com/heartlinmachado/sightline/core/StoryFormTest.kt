@@ -161,7 +161,8 @@ class StoryFormTest {
     @Test fun everyExpectedSceneInTheTestSetReplays() {
         val text = javaClass.getResource("/stories.json")!!.readText()
         val stories = (MiniJson.parse(text) as Map<*, *>)["stories"] as List<*>
-        assertEquals(20, stories.size)
+        // 27 since 2026-12-27: seven stories added for stops and street objects (n21-n27).
+        assertEquals(27, stories.size)
         for (s in stories) {
             val e = (s as Map<*, *>)["expect"] as Map<*, *>
             if (e["not_supported"] == true) continue
@@ -171,6 +172,11 @@ class StoryFormTest {
                 otherApproach = OtherApproach.valueOf(e["approach"] as String),
             )
             assertNotNull("${s["id"]} never crosses", buildReplay(sc))
+            val obj = (e["street_object"] as? String)?.let { StreetObjectType.valueOf(it) } ?: StreetObjectType.NONE
+            if (obj != StreetObjectType.NONE) {
+                val side = (e["street_object_side"] as? String)?.let { Side.valueOf(it) } ?: Side.LEFT
+                assertTrue("${s["id"]}: no clear spot for the ${obj.label}", sc.withStreetObject(obj, side).streetObjects.isNotEmpty())
+            }
         }
     }
 }
