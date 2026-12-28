@@ -68,7 +68,11 @@ Each answer has its own moment in the driver's seat: a pause late in the stretch
   app reads, and `scripts/demo-lean.sh` makes the lean the app suggests. In the first example,
   after 5 cm toward the middle the panel says "They appeared after you leaned 5 cm.", and the
   cyclist's helmet, face, arm and front wheel are on screen past the pillar
-  ([`lean-after.png`](docs/screenshots/lean-after.png)).
+  ([`lean-after.png`](docs/screenshots/lean-after.png)). For filming, `FILM=1` keeps leaning
+  the same way 1 cm at a time until the whole cyclist is clear of the pillar; in the first
+  example that took 19 cm of head movement in all
+  ([`lean-film.png`](docs/screenshots/lean-film.png)). The app's suggestion and text don't
+  change: it still says 5 cm, the lean at which the cyclist first counts as visible.
 - What "visible" means: the app aims at fixed points on the drawn figure, 12 on a cyclist (front
   and rear wheel, knee, pedal foot, hips, mid-torso, shoulders, both hands, both forearms,
   helmet) and 8 on a walker (both shins, hips, mid-torso, shoulders, both hands, head). Under a

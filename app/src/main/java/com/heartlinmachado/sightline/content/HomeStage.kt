@@ -175,6 +175,13 @@ fun HomeStage() {
         if (!com.heartlinmachado.sightline.BuildConfig.DEBUG || mode != ViewMode.DRIVER) return@LaunchedEffect
         android.util.Log.i("SightlineLean", hint?.let { "hint ${it.direction.name} ${it.cm}" } ?: "hint none")
     }
+    // ...and the share of the other person in view from the head as it changes, so the script's
+    // filming option knows when the whole cyclist is clear of the pillar.
+    val livePct = (liveSees * 100).toInt()
+    LaunchedEffect(mode, livePct, leanCm) {
+        if (!com.heartlinmachado.sightline.BuildConfig.DEBUG || mode != ViewMode.DRIVER) return@LaunchedEffect
+        android.util.Log.i("SightlineLean", "live $livePct $leanCm")
+    }
 
     // Debug aid: shifts only the computed head, not the camera (metres, scene axes). For real head
     // moves on the emulator use `pico-cli camera move` (scripts/demo-lean.sh).

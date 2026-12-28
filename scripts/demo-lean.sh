@@ -12,12 +12,23 @@
 #    counts. The app's "They appeared after you leaned N cm" is saved at the moment they first
 #    appear, so it still gives the lean the app needed.
 # 3. Saves before and after screenshots, then resets the camera.
+# Filming option, FILM=1: after the after shot it keeps leaning the same way, STEP_CM (1 cm) every
+#    STEP_S (1.5 s) seconds, so a screen recording shows the cyclist sliding out from behind the
+#    pillar. Debug builds log the share in view from the middle of the head ("SightlineLean live
+#    PCT LEAN"). Once that reaches 100%, it moves EYE_CM more so the screenshot eye is there too,
+#    plus MARGIN_CM (2 cm) so the edges of the drawn cyclist clear the pillar as well, and saves
+#    lean-film.png. The app's numbers and text are untouched; this only moves the head further.
 # Needs: a debug build installed, the emulator running, pico-cli and adb on PATH.
 set -e
 DEV=${DEV:-emulator-5554}
 OUT=${OUT:-docs/screenshots}
 STORY=${STORY:-0}
 EYE_CM=${EYE_CM:-3.2}
+FILM=${FILM:-0}
+STEP_CM=${STEP_CM:-1}
+STEP_S=${STEP_S:-1.5}
+MARGIN_CM=${MARGIN_CM:-2}
+MAX_STEPS=${MAX_STEPS:-40}
 PKG=com.heartlinmachado.sightline
 export ANDROID_SERIAL=$DEV
 mkdir -p "$OUT"
@@ -52,6 +63,29 @@ case $way in
 esac
 sleep 3
 adb exec-out screencap -p > "$OUT/lean-after.png"
+if [[ $FILM == 1 ]]; then
+  steps=0
+  pct=$(adb logcat -d -s SightlineLean:I | grep -o 'live [0-9]* [0-9]*' | tail -1 | cut -d' ' -f2)
+  while [[ ${pct:-0} -lt 100 ]]; do
+    if (( steps >= MAX_STEPS )); then
+      echo "Still ${pct:-0}% after $MAX_STEPS more steps; stopping without lean-film.png." >&2
+      pico-cli camera reset --device "$DEV" >/dev/null
+      exit 1
+    fi
+    pico-cli camera move --device "$DEV" --text "move $way $STEP_CM centimeters" --format plain >/dev/null
+    sleep $STEP_S
+    steps=$((steps + 1))
+    pct=$(adb logcat -d -s SightlineLean:I | grep -o 'live [0-9]* [0-9]*' | tail -1 | cut -d' ' -f2)
+    echo "  +$steps x $STEP_CM cm: ${pct:-?}% in view from the middle of the head"
+  done
+  extra=$MARGIN_CM
+  [[ $way != left ]] && extra=$(echo "$EYE_CM + $MARGIN_CM" | bc)
+  pico-cli camera move --device "$DEV" --text "move $way $extra centimeters" --format plain >/dev/null
+  sleep 3
+  adb exec-out screencap -p > "$OUT/lean-film.png"
+  lean=$(adb logcat -d -s SightlineLean:I | grep -o 'live [0-9]* [0-9]*' | tail -1 | cut -d' ' -f3)
+  echo "Whole cyclist clear: head moved ${lean:-?} cm in all. Saved $OUT/lean-film.png"
+fi
 pico-cli camera reset --device "$DEV" >/dev/null
 adb shell settings delete global sightline_debug >/dev/null
 echo "Saved $OUT/lean-before.png and $OUT/lean-after.png"
