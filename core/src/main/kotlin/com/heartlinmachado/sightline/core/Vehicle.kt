@@ -95,11 +95,9 @@ enum class RoadUserKind(val eyeHeight: Double, val length: Double, val label: St
     CYCLIST(1.60, 1.75, "cyclist"),
     PEDESTRIAN(1.60, 0.50, "pedestrian");
 
-    /** Sample points on the body, local frame (x right, y up, z forward). */
-    fun bodyPoints(): List<Vec3> {
-        val half = length / 2
-        val heights = listOf(0.35, 0.85, 1.30, eyeHeight + 0.1)
-        val alongs = if (this == CYCLIST) listOf(-half, 0.0, half) else listOf(0.0)
-        return heights.flatMap { h -> alongs.map { a -> Vec3(0.0, h, a) } }
-    }
+    /** The drawn figure, shared by the app's drawing and the maths. */
+    val figure: Figure get() = if (this == CYCLIST) CYCLIST_FIGURE else WALKER_FIGURE
+
+    /** Sample points on the drawn body, local frame (x right, y up, z forward). */
+    fun bodyPoints(): List<Vec3> = figure.points.map { it.at }
 }
