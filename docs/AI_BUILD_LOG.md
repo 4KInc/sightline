@@ -242,3 +242,39 @@ Every test story, run through the current code (`StoryReportTest`, written to `c
 | n27 | left cyclist oncoming | stopped | in view | 0.00 s | 9 of 9 same |  |
 
 Tests now: core 95, relay 10, all passing. The debug app builds.
+
+## Second follow-up
+
+1. **No sight line in the driver's seat.** From the driver's eye, any piece of the line points straight at the other person, so it is hidden there instead of shortened. The red outline for a hidden person stays.
+2. **Later pauses.** For hidden-by-car the pause is now the latest hidden frame with 0.5 s of hiding still to come; when nothing hid them, it's about 2 s before meeting, if they're visible then. No verdict or hidden time changed in any story. The lean offered at the pause changed with it (the story report's PAUSE section lists each one).
+   - Found while checking: the driver's seat showed the frame before the pause, because a frame's own time (a sum of 0.05 s steps) turned into the previous frame number. Fixed in its own commit with `Replay.indexAt`. This is also why the in-view highlight hadn't been showing.
+3. **demo-lean.sh makes the lean the app suggests.** Debug builds log the hint, and the script moves the head that way and that far. Then it moves another 3.2 cm for the after shot, because emulator screenshots are the left eye's view.
+4. **Guessed stop.** When whether the car stopped was guessed, the app replays with the car stopping. If the answer differs, it says so under the headline. 5 of the 14 guessed-stop test stories differ.
+5. **Driver's seat reads as a street.** The story and details panel is hidden there. Grass and sky walls at 250 m close off the view, outside the street and beyond every sight line.
+6. **README** brought up to date.
+
+Tests now: core 109, relay 10, all passing.
+
+### Screenshots retaken, and what each shows
+
+Each was opened and checked: wherever the text says the person is visible, can you see them?
+
+| Screenshot | Text says | Seen |
+|---|---|---|
+| ex0-table | left pillar hid the cyclist for 5.0 s | the cyclist on the junction model, next to the car |
+| ex0-driver, seat-panels-left, polish-1-interior-after | 0% visible, hidden by the left pillar | red outline behind the left pillar; the panel on the right, clear of them |
+| ex1-table | the van hid the cyclist for 1.2 s | the van on the corner and the cyclist beside it |
+| ex1-driver, seat-panels-right | hidden by a parked van | red outline over the van on the right; the panel on the left (partly behind the left pillar) |
+| ex1-cyclist | the cyclist had a clear view of the car for 4.3 of 5.7 s | the car in plain view |
+| ex2-table | in view for 5.7 of 5.7 s | the walker on the model, ahead of the car |
+| ex2-driver | 100% visible, highlighted | the walker on the road with the yellow highlight |
+| seat-panels-oncoming | 100% visible, highlighted | the cyclist ahead with the highlight; the panel on the right |
+| lean-before | 0% visible | red outline behind the left pillar |
+| lean-after | "They appeared after you leaned 4 cm.", 41% visible | **No part of the cyclist is on screen.** The points the app counts as seen at this lean are at the front end of the bike, 0.85 to 1.7 m up: open air in front of the drawn rider. Not fixed: it needs a change to the visibility sample points. |
+| p4-firstopen | the default replay, left pillar for 4.7 s | the cyclist on the model |
+| p4-offline-edited | the plain "can't reach its story reader" message | (no visibility claim) |
+| polish-2-sound-after / muted | "Sound on" / "Sound off", 0% visible | the panel only (no visibility claim beyond hidden) |
+| polish-3-figures-after | close-ups | the cyclist and the walker in full |
+| polish-4-street-* (after halves) | as above for ex0-table, ex2-driver, ex1-cyclist | as above |
+
+The "before" halves and images of polish 1 to 4 are kept as they were, since they show the earlier code.
