@@ -216,6 +216,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             com.heartlinmachado.sightline.core.LookPart.HEADLINER to mat(0.78f, 0.77f, 0.74f),
             com.heartlinmachado.sightline.core.LookPart.TYRE to mat(0.06f, 0.06f, 0.06f),
             com.heartlinmachado.sightline.core.LookPart.LIGHT to mat(0.95f, 0.93f, 0.80f),
+            com.heartlinmachado.sightline.core.LookPart.FRAME to trim,
         )
         // Body, cabin and bonnet: shaped in core so they hide nothing the maths doesn't (CarLookTest).
         for (b in c.lookBoxes()) car.addChild(lookBox(b, mats.getValue(b.part)))

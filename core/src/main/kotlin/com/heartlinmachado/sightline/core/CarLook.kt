@@ -5,7 +5,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** What a drawn piece of the car is, so the app can colour it. */
-enum class LookPart { BODY, INTERIOR, DASHBOARD, DOOR_TRIM, WHEEL_RIM, HEADLINER, TYRE, LIGHT }
+enum class LookPart { BODY, INTERIOR, DASHBOARD, DOOR_TRIM, WHEEL_RIM, HEADLINER, TYRE, LIGHT, FRAME }
 
 /**
  * A box in the car's frame: [centre], half sizes along its own axes [ax], [ay], [az] (unit, at
@@ -52,13 +52,25 @@ fun CabGeometry.lookBoxes(): List<LookBox> {
     aligned(LookPart.BODY, -w, -w + 0.03, floor, b, r, f)
     aligned(LookPart.BODY, w - 0.03, w, floor, b, r, f)
     aligned(LookPart.BODY, -w, w, floor, b - 0.03, -hl, r)
-    aligned(LookPart.HEADLINER, -w, w, t, t + 0.02, r, roofFront)
+    // The roof lining, framed in the pillars' dark colour along the top of the windscreen and the
+    // side windows, so the pillars read as joined to the roof. All of it sits on the maths roof.
+    val rail = 0.06
+    val header = 0.08
+    aligned(LookPart.HEADLINER, -w + rail, w - rail, t, t + 0.02, r, roofFront - header)
+    aligned(LookPart.FRAME, -w, w, t, t + 0.02, roofFront - header, roofFront)
+    aligned(LookPart.FRAME, -w, -w + rail, t, t + 0.02, r, roofFront - header)
+    aligned(LookPart.FRAME, w - rail, w, t, t + 0.02, r, roofFront - header)
     aligned(LookPart.BODY, -w, w, t + 0.02, t + 0.06, r, roofFront)
     // Inside, all below the window line: seats and floor, dashboard, door cards.
     aligned(LookPart.INTERIOR, -w + 0.03, w - 0.03, floor, seat, r, f - dashDepth)
     aligned(LookPart.DASHBOARD, -w + 0.03, w - 0.03, seat, b - 0.005, f - dashDepth, f)
     aligned(LookPart.DOOR_TRIM, -w + 0.03, -w + 0.09, seat, b - 0.005, r, f - dashDepth)
     aligned(LookPart.DOOR_TRIM, w - 0.09, w - 0.03, seat, b - 0.005, r, f - dashDepth)
+    // The same dark frame along the bottom of the windscreen and the tops of the doors, where the
+    // pillars stand: a hair below the window line, so it hides nothing the maths doesn't.
+    aligned(LookPart.FRAME, -w + 0.03, w - 0.03, b - 0.03, b - 0.004, f - 0.08, f)
+    aligned(LookPart.FRAME, -w + 0.03, -w + 0.09, b - 0.03, b - 0.004, r, f - 0.08)
+    aligned(LookPart.FRAME, w - 0.09, w - 0.03, b - 0.03, b - 0.004, r, f - 0.08)
 
     // Bonnet: under the line from a slightly high eye over the dashboard edge.
     val eyeY = driverEye.y + HIGH_EYE_RISE
