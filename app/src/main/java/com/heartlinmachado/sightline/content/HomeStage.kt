@@ -174,7 +174,8 @@ fun HomeStage() {
         android.util.Log.i("SightlineLean", hint?.let { "hint ${it.direction.name} ${it.cm}" } ?: "hint none")
     }
 
-    // Debug aid: the emulator can't lean, so debug builds can shift the head (metres, scene axes):
+    // Debug aid: shifts only the computed head, not the camera (metres, scene axes). For real head
+    // moves on the emulator use `pico-cli camera move` (scripts/demo-lean.sh).
     // adb shell settings put global sightline_lean 0.06,0,0
     var debugLean by remember { mutableStateOf<Vector3?>(null) }
     val leanCtx = androidx.compose.ui.platform.LocalContext.current
