@@ -163,6 +163,12 @@ fun HomeStage() {
         onDispose { hmd.stop() }
     }
 
+    // Debug builds log the lean the app suggests, so scripts/demo-lean.sh can make exactly that lean.
+    LaunchedEffect(mode, hint) {
+        if (!com.heartlinmachado.sightline.BuildConfig.DEBUG || mode != ViewMode.DRIVER) return@LaunchedEffect
+        android.util.Log.i("SightlineLean", hint?.let { "hint ${it.direction.name} ${it.cm}" } ?: "hint none")
+    }
+
     // Debug aid: the emulator can't lean, so debug builds can shift the head (metres, scene axes):
     // adb shell settings put global sightline_lean 0.06,0,0
     var debugLean by remember { mutableStateOf<Vector3?>(null) }
@@ -405,7 +411,7 @@ fun HomeStage() {
                     val dx = head.x - s.head.x
                     val dy = head.y - s.head.y
                     val dz = head.z - s.head.z
-                    leanCm = (kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) * 100).toInt()
+                    leanCm = kotlin.math.round(kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) * 100).toInt()
                     // They came into view because the user leaned, not because time moved on.
                     revealedCm = reveal.update(playing, leanCm, before.toDouble(), liveSees.toDouble())
                 } else leanCm = 0
