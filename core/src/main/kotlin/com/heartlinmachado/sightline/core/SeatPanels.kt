@@ -24,9 +24,23 @@ fun otherBearingFromEye(f: Frame): Pair<Double, Double> {
 }
 
 /**
- * Puts both panels on one side, side by side, where the other person never is on any frame of
- * [r], with [marginDeg] to spare. Picks the spot closest to straight ahead. Null when there is none
- * within [maxDeg].
+ * The bearings (degrees left of straight ahead) each windscreen pillar covers from the driver's
+ * eye in [r], from its leftmost to its rightmost corner, so a panel can stay clear of them.
+ */
+fun pillarSpans(r: Replay): List<ClosedFloatingPointRange<Double>> {
+    val f = r.frames.first()
+    val eye = f.car.toLocal(f.driverEye)
+    return listOf(r.scenario.cab.leftPillarQuad(), r.scenario.cab.rightPillarQuad()).map { q ->
+        val bearings = listOf(q.p0, q.p1, q.p2, q.p3).map { c -> Math.toDegrees(atan2(-(c.x - eye.x), c.z - eye.z)) }
+        bearings.min()..bearings.max()
+    }
+}
+
+/**
+ * Puts the control panel where the other person never is on any frame of [r] and clear of both
+ * windscreen pillars, with [marginDeg] to spare, picking the spot closest to straight ahead; null
+ * when there is none within [maxDeg]. The story panel goes beside it, further out: it is hidden in
+ * the driver's seat, so only the control panel needs to be clear.
  */
 fun seatPanels(
     r: Replay,
@@ -37,13 +51,17 @@ fun seatPanels(
     maxDeg: Double = 110.0,
 ): SeatPanels? {
     val spans = r.frames.map { otherBearingFromEye(it) }
-    fun clear(center: Double) = spans.all { (b, h) -> abs(b - center) > panelHalfDeg + h + marginDeg }
+    val pillars = pillarSpans(r)
+    fun clearOfPillars(center: Double) = pillars.all { p ->
+        center + panelHalfDeg + marginDeg < p.start || center - panelHalfDeg - marginDeg > p.endInclusive
+    }
+    fun clear(center: Double) = clearOfPillars(center) && spans.all { (b, h) -> abs(b - center) > panelHalfDeg + h + marginDeg }
     var a = minDeg
-    while (a + 2 * panelHalfDeg + gapDeg <= maxDeg) {
+    while (a <= maxDeg) {
         for (side in listOf(-1.0, 1.0)) { // right first when both are clear
             val control = side * a
             val story = side * (a + 2 * panelHalfDeg + gapDeg)
-            if (clear(control) && clear(story)) return SeatPanels(control, story)
+            if (clear(control)) return SeatPanels(control, story)
         }
         a += 1.0
     }
