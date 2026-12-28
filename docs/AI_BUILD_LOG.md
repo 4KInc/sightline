@@ -354,3 +354,7 @@ Tests: three tests that pinned exact numbers were updated to the new ones (pilla
 Other screenshots refreshed for the changes above: `ex0-driver`, `ex2-driver` (walker visible, highlighted), `seat-panels-left`. The `polish-*` images are kept as they were.
 
 Tests now: core 119, relay 10, all passing.
+
+## Two last fixes
+
+1. **Driver's-seat panel over the dashboard.** The control panel now sits low over the dashboard, 0.42 m from the eye, in front of the steering wheel and a little right of straight ahead, tilted to face the driver, the same for every story (`core/DashPanel.kt`). Its top edge is 0.15 m below the eye, under the line of sight over the dashboard. `DashPanelTest` checks, from seven eye positions (usual, 5 cm up, down, forward, either side, and 8 cm toward the middle), that every ray through the panel (with its edges pushed out by a quarter in case it's bigger) ends on the car, so the panel can only cover what the car already hides. It also checks that nothing drawn in the car sits between the eye and the panel, and that it's within 20 degrees right and 10 to 35 degrees down. This replaces the pillar-avoiding placement from the last round, so `SeatPanels` and its test were removed. Retaken: [`ex0-driver`](screenshots/ex0-driver.png), [`ex1-driver`](screenshots/ex1-driver.png), [`ex2-driver`](screenshots/ex2-driver.png). The `seat-panels-*` images above are kept as history.

@@ -49,9 +49,10 @@ Each answer has its own moment in the driver's seat: a pause late in the stretch
   button jumps back there after you play or scrub.
 - In the driver's seat only the control panel shows; the story and the details the app
   understood come back at the table. The street runs on to grass, trees, buildings and sky.
-  The panel goes where the other person never is during the replay and clear of both
-  windscreen pillars, so sometimes you turn your head to read it (in the van example it is
-  about 60 degrees to the left).
+  The control panel sits low over the dashboard, in front of the steering wheel and tilted
+  toward you, in the same place for every story. It's below the line of sight over the
+  dashboard, so it never covers the road or a person (`DashPanelTest` checks this from seven
+  eye positions, and that the steering wheel doesn't cover it).
 - In the cyclist's or walker's seat their own body isn't drawn, since the view is from inside
   their head.
 - The panel shows how far you have moved your head from where you sat down. When leaning

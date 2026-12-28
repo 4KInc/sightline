@@ -28,7 +28,9 @@ import com.heartlinmachado.sightline.core.Replay
 import com.heartlinmachado.sightline.core.Scenario
 import com.heartlinmachado.sightline.core.Vec3
 import com.heartlinmachado.sightline.core.buildReplay
+import com.heartlinmachado.sightline.core.DASH_PANEL_WIDTH_M
 import com.heartlinmachado.sightline.core.DriverView
+import com.heartlinmachado.sightline.core.dashPanel
 import com.heartlinmachado.sightline.core.driverViewFrom
 import com.heartlinmachado.sightline.core.HiddenBy
 import com.heartlinmachado.sightline.core.OtherView
@@ -63,11 +65,8 @@ private const val SPATIAL_DATA = "com.picovr.permission.SPATIAL_DATA"
 private val PANEL_AT_TABLE = Vector3(0.45f, 1.52f, -1.35f)
 private val PANEL_IN_SEAT = Vector3(0.45f, 1.78f, -1.35f)
 private val STORY_AT_TABLE = Vector3(-0.62f, 1.62f, -1.35f)
-/** In the driver's seat both panels sit this far from the head, beside each other. */
-private const val SEAT_PANEL_DIST_M = 1.35
 /** A 520 dp panel is about this wide in the scene. */
 private const val PANEL_WIDTH_M = 0.62
-private val PANEL_HALF_DEG = Math.toDegrees(kotlin.math.atan(PANEL_WIDTH_M / 2 / SEAT_PANEL_DIST_M))
 
 /** Where the user is watching from. */
 enum class ViewMode(val label: String) {
@@ -260,7 +259,8 @@ fun HomeStage() {
         seat = SeatAnchor(head, yaw, offset)
     }
 
-    // In the driver's seat, put both panels where the other person never is during the replay.
+    // In the driver's seat the control panel sits low over the dashboard, the same for every story:
+    // under the line of sight over the dashboard, so it never covers the road (DashPanelTest).
     LaunchedEffect(mode, seat, replay) {
         val panelT = refs.panel?.components?.get(TransformComponent::class.java) ?: return@LaunchedEffect
         // In the driver's seat only the control panel shows: the story and the "understood" details
@@ -268,25 +268,29 @@ fun HomeStage() {
         refs.story?.enabled = mode != ViewMode.DRIVER
         val storyT = refs.story?.components?.get(TransformComponent::class.java) ?: return@LaunchedEffect
         val s = seat
-        val r = replay
-        val plan = if (mode == ViewMode.DRIVER && s != null && r != null)
-            com.heartlinmachado.sightline.core.seatPanels(r, PANEL_HALF_DEG) else null
-        if (plan != null && s != null) {
-            fun place(t: TransformComponent, deg: Double) {
-                val yaw = s.headYaw + Math.toRadians(deg)
-                t.setPosition(Vector3(
-                    s.head.x - (kotlin.math.sin(yaw) * SEAT_PANEL_DIST_M).toFloat(),
-                    s.head.y + 0.15f,
-                    s.head.z - (kotlin.math.cos(yaw) * SEAT_PANEL_DIST_M).toFloat(),
-                ))
-                t.setQuaternion(yawQuat(yaw))
-            }
-            place(panelT, plan.controlDeg)
-            place(storyT, plan.storyDeg)
-            android.util.Log.i("Sightline", "seat panels at ${plan.controlDeg} and ${plan.storyDeg} deg")
+        val sc = replay?.scenario
+        if (mode == ViewMode.DRIVER && s != null && sc != null) {
+            val dash = sc.cab.dashPanel()
+            val rel = dash.centre - sc.cab.driverEye
+            val yaw = s.headYaw
+            val fwd = Vector3(-kotlin.math.sin(yaw).toFloat(), 0f, -kotlin.math.cos(yaw).toFloat())
+            val right = Vector3(kotlin.math.cos(yaw).toFloat(), 0f, -kotlin.math.sin(yaw).toFloat())
+            panelT.setPosition(Vector3(
+                s.head.x + right.x * rel.x.toFloat() + fwd.x * rel.z.toFloat(),
+                s.head.y + rel.y.toFloat(),
+                s.head.z + right.z * rel.x.toFloat() + fwd.z * rel.z.toFloat(),
+            ))
+            // Face the driver: the panel's top leans away by the angle the eye looks down at it.
+            val c = kotlin.math.cos(dash.tiltRad).toFloat()
+            val sn = kotlin.math.sin(dash.tiltRad).toFloat()
+            val up = Vector3(fwd.x * sn, c, fwd.z * sn)
+            val normal = Vector3(right.y * up.z - right.z * up.y, right.z * up.x - right.x * up.z, right.x * up.y - right.y * up.x)
+            panelT.setQuaternion(quatFromBasis(right, up, normal))
+            panelT.setScaleVector(Vector3((DASH_PANEL_WIDTH_M / PANEL_WIDTH_M).toFloat()))
         } else {
             panelT.setPosition(if (mode == ViewMode.TABLE) PANEL_AT_TABLE else PANEL_IN_SEAT)
             panelT.setQuaternion(yawQuat(-0.5))
+            panelT.setScaleVector(Vector3(1f))
             storyT.setPosition(STORY_AT_TABLE)
             storyT.setQuaternion(yawQuat(0.5))
         }
