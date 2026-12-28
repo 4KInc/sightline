@@ -13,8 +13,11 @@ data class StreetBox(
     val far: Boolean,
 )
 
-/** The part of the street the table view shows: the same 80 m square as before. */
-const val STREET_NEAR = 40.0
+/**
+ * Half the size of the square the table view shows: 40 m across, so the junction, the car and
+ * the people are big enough to read. Anyone further out is hidden at the table until they enter.
+ */
+const val STREET_NEAR = 20.0
 /** How far the grass on each corner runs at the table. */
 const val GRASS_NEAR = 15.0
 /** How far the roads, pavements and grass run in the seats. */

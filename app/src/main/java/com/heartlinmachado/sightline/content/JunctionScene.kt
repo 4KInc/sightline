@@ -158,7 +158,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         val asphalt = mat(0.22f, 0.23f, 0.25f)
         val paint = mat(0.92f, 0.92f, 0.88f)
         val kerb = mat(0.55f, 0.55f, 0.52f)
-        val arm = 40f
+        val arm = com.heartlinmachado.sightline.core.STREET_NEAR.toFloat()
         val w = (FourWayStop.HALF_ROAD * 2).toFloat()
         // Two crossing roads, slightly above the floor of the scene.
         root.addChild(box(Vector3(w, 0.02f, arm * 2), asphalt).also { it.place(Vector3(0f, 0.01f, 0f)) })
@@ -341,7 +341,12 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         placePose(other, f.other)
         // In the cyclist's or walker's seat the camera is inside their head: their own body would
         // fill the view, so it isn't drawn there.
-        other.enabled = !inOtherSeat
+        // At the table only the middle 40 m is shown: anyone further out appears when they enter it.
+        val atTable = !showFar
+        fun onTable(p: Pose) = maxOf(kotlin.math.abs(p.position.x), kotlin.math.abs(p.position.z)) <= com.heartlinmachado.sightline.core.STREET_NEAR
+        car.enabled = !atTable || onTable(f.car)
+        other.enabled = !inOtherSeat && (!atTable || onTable(f.other))
+        val bothShown = !atTable || (onTable(f.car) && onTable(f.other))
         halo.enabled = highlight
         if (highlight) halo.place(f.other.toWorld(Vec3(0.0, 1.0, 0.0)).toScene())
         placePose(ghost, f.other)
@@ -355,8 +360,8 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         ghost.enabled = inDriverSeat && red
         val line = if (red) hiddenLine else sightLine
         (if (red) sightLine else hiddenLine).enabled = false
-        line.enabled = !inDriverSeat
-        if (!inDriverSeat) setBeam(line, from, target, if (inOtherSeat) 0.012f else 0.04f)
+        line.enabled = !inDriverSeat && bothShown
+        if (line.enabled) setBeam(line, from, target, if (inOtherSeat) 0.012f else 0.04f)
         sightIsRed = red
     }
 }
