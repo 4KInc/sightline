@@ -364,8 +364,9 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
 
     /**
      * Move everyone to [f] and draw the line of sight from the driver's eye.
-     * In the driver's seat the line starts a little ahead of the eye so it doesn't fill the view,
-     * and a red outline shows where a hidden road user really is.
+     * In the driver's seat no line is drawn: seen from that eye, any piece of the line points
+     * straight at the other person, so it would cover them however short it was. A red outline
+     * shows where a hidden road user really is instead.
      */
     fun show(f: Frame, eye: Vec3, driverSees: Double, inDriverSeat: Boolean = false, inOtherSeat: Boolean = false, highlight: Boolean = false) {
         placePose(car, f.car)
@@ -378,17 +379,13 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             val d = eye - targetCore
             (targetCore + d * (1.2 / d.length)).toScene()
         } else targetCore.toScene()
-        val start = if (inDriverSeat) {
-            val d = targetCore - eye
-            eye + d * (1.2 / d.length)
-        } else eye
-        val from = start.toScene()
+        val from = eye.toScene()
         val red = driverSees < 0.25
         ghost.enabled = inDriverSeat && red
         val line = if (red) hiddenLine else sightLine
         (if (red) sightLine else hiddenLine).enabled = false
-        line.enabled = true
-        setBeam(line, from, target, if (inDriverSeat || inOtherSeat) 0.012f else 0.04f)
+        line.enabled = !inDriverSeat
+        if (!inDriverSeat) setBeam(line, from, target, if (inOtherSeat) 0.012f else 0.04f)
         sightIsRed = red
     }
 }
