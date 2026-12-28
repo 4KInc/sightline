@@ -44,4 +44,12 @@ class MomentTest {
         assertTrue(seen.frames[vi.momentIndex].driverSees >= Replay.HIDDEN_BELOW)
         assertTrue(abs(meetT - seen.frames[vi.momentIndex].t - IN_VIEW_PAUSE_BEFORE) <= seen.dt + 1e-9)
     }
+
+    @Test fun aFramesOwnTimeGivesBackThatFrame() {
+        // 83 * 0.05 is 4.1499999..., which a plain toInt() turns into frame 82.
+        val r = buildReplay(Scenario())!!
+        for ((i, f) in r.frames.withIndex()) assertEquals(i, r.indexAt(f.t))
+        assertEquals(0, r.indexAt(-1.0))
+        assertEquals(r.frames.lastIndex, r.indexAt(1e9))
+    }
 }

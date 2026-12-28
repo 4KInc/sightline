@@ -38,6 +38,7 @@ import com.heartlinmachado.sightline.core.replaceStreetObjects
 import com.heartlinmachado.sightline.core.verdict
 import com.heartlinmachado.sightline.core.toResult
 import com.heartlinmachado.sightline.core.LeanHint
+import com.heartlinmachado.sightline.core.indexAt
 import com.heartlinmachado.sightline.core.Change
 import com.heartlinmachado.sightline.core.Outcome
 import com.heartlinmachado.sightline.core.outcome
@@ -387,7 +388,7 @@ fun HomeStage() {
                 val scene = refs.scene ?: return@withFrameNanos
                 scene.grabPad.enabled = mode == ViewMode.TABLE
                 val before = liveSees
-                val i = (t / r.dt).toInt().coerceIn(0, r.frames.lastIndex)
+                val i = r.indexAt(t)
                 val highlight = mode == ViewMode.DRIVER && !playing && momentVerdict?.kind == VerdictKind.IN_VIEW && i == hiddenIdx
                 val look = if (closeup && mode == ViewMode.TABLE) applyCloseup(scene, f) { headInAnchor() }
                 else applyView(scene, r.scenario, f, mode, seat, spot, highlight) { headInAnchor() }
@@ -574,8 +575,7 @@ fun HomeStage() {
 }
 
 private fun frameAt(r: Replay, t: Double): Frame {
-    val i = (t / r.dt).toInt().coerceIn(0, r.frames.lastIndex)
-    return r.frames[i]
+    return r.frames[r.indexAt(t)]
 }
 
 /** Debug only: stand 3.2 m to the left of the cyclist or walker, life size, facing them. */

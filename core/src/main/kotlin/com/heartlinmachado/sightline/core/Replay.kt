@@ -184,6 +184,12 @@ enum class LeanDirection(val label: String, val local: Vec3) {
 data class LeanHint(val direction: LeanDirection, val cm: Int)
 
 /**
+ * The frame showing at time [t]. Frame times are sums of [Replay.dt], so a frame's own time can
+ * land a hair under i * dt; the small allowance keeps that time on frame i, not the one before.
+ */
+fun Replay.indexAt(t: Double): Int = kotlin.math.floor(t / dt + 1e-6).toInt().coerceIn(0, frames.lastIndex)
+
+/**
  * The moment to stop on and look around the pillar: the middle of the longest stretch the
  * other road user stayed hidden, or null if they never were.
  */
