@@ -259,6 +259,9 @@ fun HomeStage() {
     // In the driver's seat, put both panels where the other person never is during the replay.
     LaunchedEffect(mode, seat, replay) {
         val panelT = refs.panel?.components?.get(TransformComponent::class.java) ?: return@LaunchedEffect
+        // In the driver's seat only the control panel shows: the story and the "understood" details
+        // would sit in the windows. They come back at the table and in the other seat.
+        refs.story?.enabled = mode != ViewMode.DRIVER
         val storyT = refs.story?.components?.get(TransformComponent::class.java) ?: return@LaunchedEffect
         val s = seat
         val r = replay

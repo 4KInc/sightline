@@ -2,7 +2,7 @@ package com.heartlinmachado.sightline.core
 
 import kotlin.math.abs
 
-enum class StreetPart { ROAD, LINE, KERB, PAVEMENT, GRASS, BUILDING, BUILDING_ALT, TRUNK, CANOPY }
+enum class StreetPart { ROAD, LINE, KERB, PAVEMENT, GRASS, BUILDING, BUILDING_ALT, TRUNK, CANOPY, SKY }
 
 /** An upright box in the junction frame (x east, z north). [far] pieces are shown only in the seats. */
 data class StreetBox(
@@ -110,4 +110,29 @@ fun StreetBox.minManhattan(): Double {
     val mx = if (x0 <= 0 && x1 >= 0) 0.0 else minOf(abs(x0), abs(x1))
     val mz = if (z0 <= 0 && z1 >= 0) 0.0 else minOf(abs(z0), abs(z1))
     return mx + mz
+}
+
+/** How far out the sky walls stand in the seats. */
+const val SKY_AT = 250.0
+
+/**
+ * In the seats only: grass from where the street ends out to [SKY_AT], and four sky-coloured walls
+ * there, tall enough to fill every window. Without them the room behind the scene shows where the
+ * road should carry on. All of it is outside the street and far beyond any sight line (`SkyLookTest`).
+ */
+fun skyLook(): List<StreetBox> {
+    val r = SKY_AT
+    val tall = kotlin.math.ceil(kotlin.math.tan(Math.toRadians(40.0)) * r * kotlin.math.sqrt(2.0) / 10) * 10
+    return listOf(
+        // Grass ring between the street's square and the walls.
+        StreetBox(StreetPart.GRASS, -r, r, 0.0, 0.05, STREET_FAR, r, true),
+        StreetBox(StreetPart.GRASS, -r, r, 0.0, 0.05, -r, -STREET_FAR, true),
+        StreetBox(StreetPart.GRASS, STREET_FAR, r, 0.0, 0.05, -STREET_FAR, STREET_FAR, true),
+        StreetBox(StreetPart.GRASS, -r, -STREET_FAR, 0.0, 0.05, -STREET_FAR, STREET_FAR, true),
+        // Sky walls.
+        StreetBox(StreetPart.SKY, -r - 1, r + 1, 0.0, tall, r, r + 1, true),
+        StreetBox(StreetPart.SKY, -r - 1, r + 1, 0.0, tall, -r - 1, -r, true),
+        StreetBox(StreetPart.SKY, r, r + 1, 0.0, tall, -r, r, true),
+        StreetBox(StreetPart.SKY, -r - 1, -r, 0.0, tall, -r, r, true),
+    )
 }

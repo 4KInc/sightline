@@ -174,8 +174,9 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             com.heartlinmachado.sightline.core.StreetPart.BUILDING_ALT to mat(0.66f, 0.60f, 0.56f),
             com.heartlinmachado.sightline.core.StreetPart.TRUNK to mat(0.36f, 0.26f, 0.18f),
             com.heartlinmachado.sightline.core.StreetPart.CANOPY to mat(0.20f, 0.40f, 0.20f),
+            com.heartlinmachado.sightline.core.StreetPart.SKY to mat(0.70f, 0.82f, 0.93f),
         )
-        for (b in com.heartlinmachado.sightline.core.streetLook()) {
+        for (b in com.heartlinmachado.sightline.core.streetLook() + com.heartlinmachado.sightline.core.skyLook()) {
             val e = box(
                 Vector3((b.x1 - b.x0).toFloat(), (b.y1 - b.y0).toFloat(), (b.z1 - b.z0).toFloat()),
                 streetMats.getValue(b.part),
