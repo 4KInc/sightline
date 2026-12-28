@@ -17,7 +17,12 @@ data class Frame(
     val hiddenBy: HiddenBy? = null,
     /** Where the car appears to the other road user, degrees left of where they are heading. */
     val otherBearingLeftDeg: Double = 0.0,
-)
+    /** Whether the driver could see at least one head, shoulder or torso point. */
+    val driverSeesUpper: Boolean = false,
+) {
+    /** Enough of them, including head, shoulders or body, to tell someone is there. */
+    val driverRecognises: Boolean get() = driverSees >= Replay.HIDDEN_BELOW && driverSeesUpper
+}
 
 /** What kept someone out of the driver's sight in one frame. */
 sealed interface HiddenBy {
@@ -130,12 +135,13 @@ fun buildReplay(
             car = car,
             other = other,
             driverEye = eye,
-            driverSees = look.first,
+            driverSees = look.seen,
             otherSees = otherSees,
             distance = (other.position - car.position).length,
             bearingLeftDeg = car.bearingLeftDeg(other.position),
-            hiddenBy = look.second,
+            hiddenBy = look.hiddenBy,
             otherBearingLeftDeg = other.bearingLeftDeg(car.position),
+            driverSeesUpper = look.upperSeen,
         )
         t += dt
     }
@@ -143,13 +149,30 @@ fun buildReplay(
 }
 
 /**
+ * What the driver sees of the other road user: the share of sample points in view, what hid them
+ * when that share is under the hidden threshold, and whether any head, shoulder or torso point is
+ * in view.
+ */
+data class DriverView(val seen: Double, val hiddenBy: HiddenBy?, val upperSeen: Boolean) {
+    /**
+     * Enough of them to tell someone is there: at least the hidden threshold AND some of their
+     * head, shoulders or body. Used for lean hints and "They appeared"; verdicts use [seen] alone.
+     */
+    val recognisable: Boolean get() = seen >= Replay.HIDDEN_BELOW && upperSeen
+}
+
+/**
  * How much of the other road user the driver sees from [eye] (world frame), for live use
  * when the real head position in the headset stands in for the driver's eyes.
  */
-fun driverSeesFrom(sc: Scenario, car: Pose, other: Pose, eye: Vec3): Double = driverLookFrom(sc, car, other, eye).first
+fun driverSeesFrom(sc: Scenario, car: Pose, other: Pose, eye: Vec3): Double = driverViewFrom(sc, car, other, eye).seen
 
 /** Like [driverSeesFrom], plus what hid them when they're mostly hidden. */
 fun driverLookFrom(sc: Scenario, car: Pose, other: Pose, eye: Vec3): Pair<Double, HiddenBy?> =
+    driverViewFrom(sc, car, other, eye).let { it.seen to it.hiddenBy }
+
+/** Everything [driverLook] works out, from a live [eye]. */
+fun driverViewFrom(sc: Scenario, car: Pose, other: Pose, eye: Vec3): DriverView =
     driverLook(sc, car, other, eye, sc.cab.taggedBlockers(), streetBlockers(sc))
 
 private fun streetBlockers(sc: Scenario): List<Pair<Quad, HiddenBy>> =
@@ -162,14 +185,15 @@ private fun streetBlockers(sc: Scenario): List<Pair<Quad, HiddenBy>> =
 private fun driverLook(
     sc: Scenario, car: Pose, other: Pose, eye: Vec3,
     cabLocal: List<Blocker>, street: List<Pair<Quad, HiddenBy>>,
-): Pair<Double, HiddenBy?> {
-    if (kotlin.math.abs(car.bearingLeftDeg(other.position)) > sc.driverLookLimitDeg) return 0.0 to HiddenBy.OutsideLookRange
+): DriverView {
+    if (kotlin.math.abs(car.bearingLeftDeg(other.position)) > sc.driverLookLimitDeg) return DriverView(0.0, HiddenBy.OutsideLookRange, false)
     val all = cabLocal.map { b -> b.quad.map(car::toWorld) to (HiddenBy.Part(b.kind) as HiddenBy) } + street
-    val pts = sc.other.bodyPoints().map(other::toWorld)
-    val hits = pts.map { firstHit(eye, it, all) }
-    val seen = hits.count { it == null }.toDouble() / pts.size
+    val samples = sc.other.figure.points
+    val hits = samples.map { firstHit(eye, other.toWorld(it.at), all) }
+    val seen = hits.count { it == null }.toDouble() / samples.size
+    val upper = samples.indices.any { samples[it].region.upper && hits[it] == null }
     val cause = if (seen < Replay.HIDDEN_BELOW) hits.filterNotNull().groupingBy { it }.eachCount().maxByOrNull { it.value }?.key else null
-    return seen to cause
+    return DriverView(seen, cause, upper)
 }
 
 /** Directions a seated driver can lean, in the car's frame (x = right, z = forward). */
@@ -208,7 +232,8 @@ fun Replay.hiddenMomentIndex(threshold: Double = Replay.HIDDEN_BELOW): Int? {
 
 /**
  * How far the driver would have had to lean from their usual seat, in whole centimetres,
- * to see at least [threshold] of the other road user at [frame]. Tries each direction a
+ * to see at least [threshold] of the other road user at [frame], including some of their head,
+ * shoulders or body. Tries each direction a
  * centimetre at a time up to [maxCm]; null if no lean that small would have helped.
  */
 fun leanToSee(
@@ -217,12 +242,13 @@ fun leanToSee(
     threshold: Double = Replay.HIDDEN_BELOW,
     maxCm: Int = 40,
 ): LeanHint? {
-    if (frame.driverSees >= threshold) return LeanHint(LeanDirection.FORWARD, 0)
+    fun enough(v: DriverView) = v.seen >= threshold && v.upperSeen
+    if (enough(driverViewFrom(sc, frame.car, frame.other, frame.driverEye))) return LeanHint(LeanDirection.FORWARD, 0)
     val seat = frame.car.toLocal(frame.driverEye)
     for (cm in 1..maxCm) {
         for (dir in LeanDirection.entries) {
             val eye = frame.car.toWorld(seat + dir.local * (cm / 100.0))
-            if (driverSeesFrom(sc, frame.car, frame.other, eye) >= threshold) return LeanHint(dir, cm)
+            if (enough(driverViewFrom(sc, frame.car, frame.other, eye))) return LeanHint(dir, cm)
         }
     }
     return null

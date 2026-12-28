@@ -11,11 +11,12 @@ class LeanReveal {
     var revealedCm: Int? = null
         private set
 
-    /** [before] and [now] are the share of the other person visible on the previous and this frame. */
-    fun update(playing: Boolean, leanCm: Int, before: Double, now: Double): Int? {
-        if (revealedCm == null && !playing && leanCm >= MIN_LEAN_CM &&
-            before < Replay.HIDDEN_BELOW && now >= Replay.HIDDEN_BELOW
-        ) revealedCm = leanCm
+    /**
+     * [before] and [now]: whether the other person was recognisable ([DriverView.recognisable]:
+     * enough of them, including head, shoulders or body) on the previous and this frame.
+     */
+    fun update(playing: Boolean, leanCm: Int, before: Boolean, now: Boolean): Int? {
+        if (revealedCm == null && !playing && leanCm >= MIN_LEAN_CM && !before && now) revealedCm = leanCm
         return revealedCm
     }
 

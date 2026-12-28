@@ -4,10 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The lean shown in "They appeared after you leaned N cm" is the lean at the moment they first appear. */
+/** The lean shown in "They appeared after you leaned N cm" is the lean at the moment they first become recognisable. */
 class LeanRevealTest {
-    private val hidden = 0.0
-    private val seen = 0.75
+    private val hidden = false
+    private val seen = true
 
     @Test fun savesTheLeanAtTheFrameTheyFirstAppear() {
         val r = LeanReveal()

@@ -42,4 +42,29 @@ class LeanTest {
         val f = replay.frames.first { it.driverSees >= Replay.HIDDEN_BELOW }
         assertEquals(0, leanToSee(sc, f)!!.cm)
     }
+
+    @Test fun recognisableNeedsAQuarterAndSomeHeadShouldersOrBody() {
+        assertTrue(DriverView(0.25, null, upperSeen = true).recognisable)
+        assertTrue("legs and wheels alone don't count", !DriverView(0.5, null, upperSeen = false).recognisable)
+        assertTrue("a head alone, under a quarter, doesn't count", !DriverView(0.2, null, upperSeen = true).recognisable)
+    }
+
+    @Test fun theSuggestedLeanShowsAQuarterIncludingTheUpperBody() {
+        val f = replay.frames[replay.hiddenMomentIndex()!!]
+        val hint = leanToSee(sc, f)!!
+        val seat = f.car.toLocal(f.driverEye)
+        val at = driverViewFrom(sc, f.car, f.other, f.car.toWorld(seat + hint.direction.local * (hint.cm / 100.0)))
+        assertTrue("at the suggested lean: $at", at.recognisable)
+        // One centimetre less in that direction isn't enough.
+        val less = driverViewFrom(sc, f.car, f.other, f.car.toWorld(seat + hint.direction.local * ((hint.cm - 1) / 100.0)))
+        assertTrue("one cm less: $less", !less.recognisable)
+    }
+
+    @Test fun framesRecordWhetherTheUpperBodyWasSeen() {
+        for (f in replay.frames) {
+            val v = driverViewFrom(sc, f.car, f.other, f.driverEye)
+            assertEquals(v.upperSeen, f.driverSeesUpper)
+            assertEquals(v.recognisable, f.driverRecognises)
+        }
+    }
 }

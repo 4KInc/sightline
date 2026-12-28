@@ -28,7 +28,8 @@ import com.heartlinmachado.sightline.core.Replay
 import com.heartlinmachado.sightline.core.Scenario
 import com.heartlinmachado.sightline.core.Vec3
 import com.heartlinmachado.sightline.core.buildReplay
-import com.heartlinmachado.sightline.core.driverLookFrom
+import com.heartlinmachado.sightline.core.DriverView
+import com.heartlinmachado.sightline.core.driverViewFrom
 import com.heartlinmachado.sightline.core.HiddenBy
 import com.heartlinmachado.sightline.core.OtherView
 import com.heartlinmachado.sightline.core.Verdict
@@ -141,6 +142,8 @@ fun HomeStage() {
     var seat by remember { mutableStateOf<SeatAnchor?>(null) }
     var liveSees by remember { mutableDoubleStateOf(1.0) }
     var liveCause by remember { mutableStateOf<HiddenBy?>(null) }
+    /** Enough of them in view, including head, shoulders or body, to count as "they appeared". */
+    var liveRecognises by remember { mutableStateOf(true) }
     val refs = remember { SceneRefs() }
     var spot by remember { mutableStateOf(TableSpot.DEFAULT) }
     var searching by remember { mutableStateOf(false) }
@@ -402,13 +405,14 @@ fun HomeStage() {
                 val f = frameAt(r, t)
                 val scene = refs.scene ?: return@withFrameNanos
                 scene.grabPad.enabled = mode == ViewMode.TABLE
-                val before = liveSees
+                val before = liveRecognises
                 val i = r.indexAt(t)
                 val highlight = mode == ViewMode.DRIVER && !playing && momentVerdict?.kind == VerdictKind.IN_VIEW && i == hiddenIdx
                 val look = if (closeup && mode == ViewMode.TABLE) applyCloseup(scene, f) { headInAnchor() }
                 else applyView(scene, r.scenario, f, mode, seat, spot, highlight) { headInAnchor() }
-                liveSees = look.first
-                liveCause = look.second
+                liveSees = look.seen
+                liveCause = look.hiddenBy
+                liveRecognises = look.recognisable
                 val head = headInAnchor()?.first
                 refs.veil?.let { v ->
                     v.enabled = fade > 0.001f
@@ -422,7 +426,7 @@ fun HomeStage() {
                     val dz = head.z - s.head.z
                     leanCm = kotlin.math.round(kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) * 100).toInt()
                     // They came into view because the user leaned, not because time moved on.
-                    revealedCm = reveal.update(playing, leanCm, before.toDouble(), liveSees.toDouble())
+                    revealedCm = reveal.update(playing, leanCm, before, liveRecognises)
                 } else leanCm = 0
             }
         }
@@ -553,6 +557,7 @@ fun HomeStage() {
                     mode = mode,
                     liveSees = liveSees,
                     liveCause = liveCause,
+                    liveRecognises = liveRecognises,
                     verdict = verdict,
                     sweep = sweep,
                     ifStopped = ifStopped,
@@ -595,7 +600,7 @@ private fun frameAt(r: Replay, t: Double): Frame {
 }
 
 /** Debug only: stand 3.2 m to the left of the cyclist or walker, life size, facing them. */
-private fun applyCloseup(scene: JunctionScene, f: Frame, head: () -> Pair<Vector3, Double>?): Pair<Double, HiddenBy?> {
+private fun applyCloseup(scene: JunctionScene, f: Frame, head: () -> Pair<Vector3, Double>?): DriverView {
     val (h, yaw) = head() ?: (Vector3(0f, 1.6f, 0f) to 0.0)
     val eyeCore = f.other.toWorld(Vec3(-3.2, 1.5, 0.4))
     val d = f.other.position - eyeCore
@@ -608,7 +613,7 @@ private fun applyCloseup(scene: JunctionScene, f: Frame, head: () -> Pair<Vector
     }
     scene.showFar = true
     scene.show(f, f.driverEye, f.driverSees)
-    return f.driverSees to f.hiddenBy
+    return DriverView(f.driverSees, f.hiddenBy, f.driverSeesUpper)
 }
 
 /**
@@ -625,7 +630,7 @@ private fun applyView(
     spot: TableSpot,
     highlight: Boolean,
     head: () -> Pair<Vector3, Double>?,
-): Pair<Double, HiddenBy?> {
+): DriverView {
     when (mode) {
         ViewMode.TABLE -> {
             scene.showFar = false
@@ -635,11 +640,11 @@ private fun applyView(
                 setScaleVector(Vector3(spot.scale))
             }
             scene.show(f, f.driverEye, f.driverSees)
-            return f.driverSees to f.hiddenBy
+            return DriverView(f.driverSees, f.hiddenBy, f.driverSeesUpper)
         }
         ViewMode.DRIVER, ViewMode.OTHER -> {
             scene.showFar = true
-            val s = seat ?: return f.driverSees to f.hiddenBy
+            val s = seat ?: return DriverView(f.driverSees, f.hiddenBy, f.driverSeesUpper)
             val pose = if (mode == ViewMode.DRIVER) f.car else f.other
             val eyeCore = if (mode == ViewMode.DRIVER) f.driverEye
             else f.other.toWorld(Vec3(0.0, sc.other.eyeHeight, 0.0))
@@ -653,14 +658,14 @@ private fun applyView(
             }
             if (mode == ViewMode.OTHER) {
                 scene.show(f, f.driverEye, f.driverSees, inOtherSeat = true)
-                return f.driverSees to f.hiddenBy
+                return DriverView(f.driverSees, f.hiddenBy, f.driverSeesUpper)
             }
             // Where the user's eyes really are, in junction coordinates.
             val live = head()?.first ?: s.head
             val local = rotateY(Vector3(live.x - pos.x, live.y - pos.y, live.z - pos.z), -psi)
             val eye = local.toCore()
-            val look = driverLookFrom(sc, f.car, f.other, eye)
-            scene.show(f, eye, look.first, inDriverSeat = true, highlight = highlight)
+            val look = driverViewFrom(sc, f.car, f.other, eye)
+            scene.show(f, eye, look.seen, inDriverSeat = true, highlight = highlight)
             return look
         }
     }
@@ -674,6 +679,7 @@ private fun ControlPanel(
     mode: ViewMode,
     liveSees: Double,
     liveCause: HiddenBy?,
+    liveRecognises: Boolean,
     verdict: Verdict?,
     sweep: com.heartlinmachado.sightline.core.Sweep?,
     ifStopped: Verdict?,
@@ -732,7 +738,7 @@ private fun ControlPanel(
         }
         // In the driver's seat the lean comes first: the lower part of this panel can sit behind the dashboard.
         if (mode == ViewMode.TABLE && verdict != null) VerdictBox(verdict, sweep, ifStopped, who)
-        if (mode == ViewMode.DRIVER) MomentBox(momentKind, verdict, who, atHiddenMoment, hasHiddenMoment, leanCm, revealedCm, liveSees >= Replay.HIDDEN_BELOW, hint, replay?.let { it.frames.last().t + it.stopShortBy - t }, onHiddenMoment)
+        if (mode == ViewMode.DRIVER) MomentBox(momentKind, verdict, who, atHiddenMoment, hasHiddenMoment, leanCm, revealedCm, liveRecognises, hint, replay?.let { it.frames.last().t + it.stopShortBy - t }, onHiddenMoment)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onPlay) { Text(if (playing) "Pause" else "Play") }
             Button(onClick = onRestart) { Text("Replay") }
