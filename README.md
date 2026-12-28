@@ -36,6 +36,7 @@ Each answer has its own moment in the driver's seat: a pause late in the stretch
 ## On your table
 
 - On launch the app asks for room-scan access (`com.picovr.permission.SPATIAL_DATA`), reads the planes from the system's room scan and puts the junction on a table or flat surface within 2.5 m, scaled to fit it and turned so the driver's approach faces you. With no surface in reach, or without the permission, it floats in front of you. "Find my table" searches again.
+- The table shows the middle 40 m of the junction, big enough to read the car and the people. Anyone who starts further out appears when they enter it.
 - Pinch and drag the junction to move it. On a real surface it slides along the surface; floating, it moves freely.
 - Checked in the PICO Emulator's bedroom scene (57 scanned planes): its tables are smaller than 45 cm and 4 to 5 m away, so the app correctly falls back to floating there. Placement was checked once with a test build that allowed the bed as a surface: the model landed on the bed. It has not been tried on a real headset or a real table.
 - The emulator's scan reports some tabletops as facing down, so both horizontal orientations are accepted; height is measured from the scanned floor.
@@ -48,6 +49,11 @@ Each answer has its own moment in the driver's seat: a pause late in the stretch
   button jumps back there after you play or scrub.
 - In the driver's seat only the control panel shows; the story and the details the app
   understood come back at the table. The street runs on to grass, trees, buildings and sky.
+  The panel goes where the other person never is during the replay and clear of both
+  windscreen pillars, so sometimes you turn your head to read it (in the van example it is
+  about 60 degrees to the left).
+- In the cyclist's or walker's seat their own body isn't drawn, since the view is from inside
+  their head.
 - The panel shows how far you have moved your head from where you sat down. When leaning
   brings them into view (a quarter of the points on their body or more, including some of their
   head, shoulders or body), it says "They appeared after you leaned N cm." N is saved at the frame they first come into view, so leaning further doesn't
@@ -58,7 +64,10 @@ Each answer has its own moment in the driver's seat: a pause late in the stretch
   points, including head, shoulders or body. In the first example it is 5 cm toward the middle
   of the car. This is a figure from the model, not a measurement of a real car.
 - Checked in the emulator with real head moves: `pico-cli camera move` moves the head pose the
-  app reads, and `scripts/demo-lean.sh` makes the lean the app suggests.
+  app reads, and `scripts/demo-lean.sh` makes the lean the app suggests. In the first example,
+  after 5 cm toward the middle the panel says "They appeared after you leaned 5 cm.", and the
+  cyclist's helmet, face, arm and front wheel are on screen past the pillar
+  ([`lean-after.png`](docs/screenshots/lean-after.png)).
 - What "visible" means: the app aims at fixed points on the drawn figure, 12 on a cyclist (front
   and rear wheel, knee, pedal foot, hips, mid-torso, shoulders, both hands, both forearms,
   helmet) and 8 on a walker (both shins, hips, mid-torso, shoulders, both hands, head). Under a

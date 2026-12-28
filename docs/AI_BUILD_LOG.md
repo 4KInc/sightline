@@ -342,3 +342,15 @@ The bundled examples: bike from the left, left pillar **5.35 s** (was 5.0 s), le
 | n27 | left cyclist oncoming | stopped | in view | 0.00 s | 8 of 9 same (in view 8, hidden by car 1) |
 
 Tests: three tests that pinned exact numbers were updated to the new ones (pillar case 4.70 -> 5.15 s; leaning 15 cm forward now leaves 0.9 s hidden instead of none; p13 now 0.45 s and in view, and the "exactly 0.5 s counts as hidden" rule is now checked on a made-up ten-frame blink).
+
+### The rest of the third follow-up
+
+5. **Own body hidden in the other seat.** In the cyclist's or walker's seat the camera is inside their head, so their own body isn't drawn ([`ex1-cyclist.png`](screenshots/ex1-cyclist.png), [`ex2-walker.png`](screenshots/ex2-walker.png)).
+6. **Table view.** It shows the middle 40 m instead of 80 m, about 1.7 times bigger on the same footprint, and the default floating spot is a little further back so all of it is in view. Anyone further out is hidden at the table and appears when they enter (fast cars start up to about 65 m back). See [`ex0-table.png`](screenshots/ex0-table.png), [`ex1-table.png`](screenshots/ex1-table.png), [`ex2-table.png`](screenshots/ex2-table.png).
+7. **Pillars joined to the car.** A dark frame now runs along the roof's front edge and sides, the bottom of the windscreen and the tops of the doors. The roof pieces lie in the maths roof, and the lower ones sit just under the window line, so the ray test (`CarLookTest`) still passes. The pillars themselves are unchanged. Before and after, looking up at the left pillar: [`pillar-frame-before-after.png`](screenshots/pillar-frame-before-after.png).
+8. **Van example panel.** The driver's-seat panel must now also clear both pillars as seen from the driver's eye. In the van example it moved from partly behind the left pillar to about 60 degrees left, clear of the pillar and the cyclist ([`seat-panels-right.png`](screenshots/seat-panels-right.png), head turned 45 degrees left). Straight ahead now shows just the street ([`ex1-driver.png`](screenshots/ex1-driver.png)).
+9. **Lean shots retaken** with `scripts/demo-lean.sh`. The app suggests 5 cm toward the middle. In [`lean-after.png`](screenshots/lean-after.png) the cyclist's helmet, face, arm, hand and front wheel are on screen past the pillar, and the panel says "They appeared after you leaned 5 cm." and "You can see 75% of the cyclist" (at the final 8.2 cm, which includes the 3.2 cm the script adds for the left-eye screenshot). In [`lean-before.png`](screenshots/lean-before.png) the red outline is behind the pillar at 0%.
+
+Other screenshots refreshed for the changes above: `ex0-driver`, `ex2-driver` (walker visible, highlighted), `seat-panels-left`. The `polish-*` images are kept as they were.
+
+Tests now: core 119, relay 10, all passing.
