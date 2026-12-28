@@ -25,11 +25,11 @@ data class TableSpot(
     fun movedTo(p: Vector3) = copy(position = p, source = Source.MOVED)
 
     companion object {
-        /** The junction model is about 80 m across. */
-        const val MODEL_SIZE_M = 80f
-        const val MAX_SCALE = 0.015f
-        const val MIN_SCALE = 0.006f
-        val DEFAULT = TableSpot(Vector3(-0.15f, 1.2f, -1.25f), 0.0, MAX_SCALE, Source.DEFAULT)
+        /** The table model is 40 m of junction across (twice core's STREET_NEAR). */
+        const val MODEL_SIZE_M = (2 * com.heartlinmachado.sightline.core.STREET_NEAR).toFloat()
+        const val MAX_SCALE = 0.025f
+        const val MIN_SCALE = 0.01f
+        val DEFAULT = TableSpot(Vector3(-0.15f, 1.1f, -1.5f), 0.0, MAX_SCALE, Source.DEFAULT)
     }
 }
 

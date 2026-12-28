@@ -28,10 +28,20 @@ import com.heartlinmachado.sightline.core.Replay
 import com.heartlinmachado.sightline.core.Scenario
 import com.heartlinmachado.sightline.core.Vec3
 import com.heartlinmachado.sightline.core.buildReplay
-import com.heartlinmachado.sightline.core.driverSeesFrom
+import com.heartlinmachado.sightline.core.DASH_PANEL_WIDTH_M
+import com.heartlinmachado.sightline.core.DriverView
+import com.heartlinmachado.sightline.core.dashPanel
+import com.heartlinmachado.sightline.core.driverViewFrom
+import com.heartlinmachado.sightline.core.HiddenBy
+import com.heartlinmachado.sightline.core.OtherView
+import com.heartlinmachado.sightline.core.Verdict
+import com.heartlinmachado.sightline.core.VerdictKind
+import com.heartlinmachado.sightline.core.otherView
+import com.heartlinmachado.sightline.core.replaceStreetObjects
+import com.heartlinmachado.sightline.core.verdict
+import com.heartlinmachado.sightline.core.toResult
 import com.heartlinmachado.sightline.core.LeanHint
-import com.heartlinmachado.sightline.core.hiddenMomentIndex
-import com.heartlinmachado.sightline.core.leanToSee
+import com.heartlinmachado.sightline.core.indexAt
 import com.heartlinmachado.sightline.core.Change
 import com.heartlinmachado.sightline.core.Outcome
 import com.heartlinmachado.sightline.core.outcome
@@ -54,6 +64,9 @@ import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 private const val SPATIAL_DATA = "com.picovr.permission.SPATIAL_DATA"
 private val PANEL_AT_TABLE = Vector3(0.45f, 1.52f, -1.35f)
 private val PANEL_IN_SEAT = Vector3(0.45f, 1.78f, -1.35f)
+private val STORY_AT_TABLE = Vector3(-0.62f, 1.62f, -1.35f)
+/** A 520 dp panel is about this wide in the scene. */
+private const val PANEL_WIDTH_M = 0.62
 
 /** Where the user is watching from. */
 enum class ViewMode(val label: String) {
@@ -77,6 +90,7 @@ private class SceneRefs {
     var veil: Entity? = null
     var veilMat: com.pico.spatial.core.ecs.resource.UnlitMaterial? = null
     var panel: Entity? = null
+    var story: Entity? = null
 }
 
 
@@ -92,9 +106,28 @@ fun HomeStage() {
     var storyText by remember { mutableStateOf("") }
     // The story as told, and the same story with one thing changed.
     val told: Replay? = remember(scenario) { buildReplay(scenario) }
-    val hint: LeanHint? = remember(told) {
-        told?.let { r -> r.hiddenMomentIndex()?.let { leanToSee(r.scenario, r.frames[it]) } }
+    // What the replay as told shows, worked out in code from the frames.
+    val verdict: Verdict? = remember(told) { told?.verdict() }
+    val otherView: OtherView? = remember(told) { told?.otherView() }
+    // How the verdict holds up across likely speeds when speeds were guessed; worked out off the UI thread.
+    var sweep by remember { mutableStateOf<com.heartlinmachado.sightline.core.Sweep?>(null) }
+    // When whether the car stopped was guessed: the verdict had it stopped, if that's a different answer.
+    var ifStopped by remember { mutableStateOf<Verdict?>(null) }
+    LaunchedEffect(scenario, assumed) {
+        sweep = null
+        ifStopped = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.heartlinmachado.sightline.core.stopCheck(scenario, FormField.CAR_STOP in assumed)
+        }
+        sweep = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.heartlinmachado.sightline.core.sweepVerdicts(
+                scenario,
+                guessCar = FormField.CAR_SPEED in assumed || scenario.carStop == com.heartlinmachado.sightline.core.CarStop.STOPPED,
+                guessOther = FormField.OTHER_SPEED in assumed,
+            )
+        }
     }
+    // Offer a lean only when a small one would really have shown them.
+    val hint: LeanHint? = verdict?.lean?.takeIf { verdict.offerLean }
     var change by remember { mutableStateOf(Change.AS_TOLD) }
     LaunchedEffect(scenario) { change = Change.AS_TOLD }
     val replay: Replay? = remember(scenario, change, hint) {
@@ -107,6 +140,9 @@ fun HomeStage() {
     var mode by remember { mutableStateOf(ViewMode.TABLE) }
     var seat by remember { mutableStateOf<SeatAnchor?>(null) }
     var liveSees by remember { mutableDoubleStateOf(1.0) }
+    var liveCause by remember { mutableStateOf<HiddenBy?>(null) }
+    /** Enough of them in view, including head, shoulders or body, to count as "they appeared". */
+    var liveRecognises by remember { mutableStateOf(true) }
     val refs = remember { SceneRefs() }
     var spot by remember { mutableStateOf(TableSpot.DEFAULT) }
     var searching by remember { mutableStateOf(false) }
@@ -115,10 +151,17 @@ fun HomeStage() {
     // Seat switching fades to dark and back so the jump doesn't jolt.
     var fade by remember { mutableStateOf(0f) }
     var switching by remember { mutableStateOf(false) }
-    // The moment the pillar hid them, and the smallest lean that would have shown them.
-    val hiddenIdx = remember(replay) { replay?.hiddenMomentIndex() }
+    // The driver's-seat moment for this replay's verdict.
+    val momentVerdict = remember(replay) { replay?.verdict() }
+    val hiddenIdx = momentVerdict?.momentIndex
+    // Seat changes run in coroutines, so read the replay through these to never use a stale one.
+    val replayNow by androidx.compose.runtime.rememberUpdatedState(replay)
+    val momentNow by androidx.compose.runtime.rememberUpdatedState(hiddenIdx)
     var leanCm by remember { mutableStateOf(0) }
     var revealedCm by remember { mutableStateOf<Int?>(null) }
+    // Debug only: a life-size close-up of the cyclist or walker for screenshots (sightline_debug CLOSE:n:t).
+    var closeup by remember { mutableStateOf(false) }
+    val reveal = remember { com.heartlinmachado.sightline.core.LeanReveal() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val hmd = remember { HMDTrackingProvider() }
@@ -127,7 +170,21 @@ fun HomeStage() {
         onDispose { hmd.stop() }
     }
 
-    // Debug aid: the emulator can't lean, so debug builds can shift the head (metres, scene axes):
+    // Debug builds log the lean the app suggests, so scripts/demo-lean.sh can make exactly that lean.
+    LaunchedEffect(mode, hint) {
+        if (!com.heartlinmachado.sightline.BuildConfig.DEBUG || mode != ViewMode.DRIVER) return@LaunchedEffect
+        android.util.Log.i("SightlineLean", hint?.let { "hint ${it.direction.name} ${it.cm}" } ?: "hint none")
+    }
+    // ...and the share of the other person in view from the head as it changes, so the script's
+    // filming option knows when the whole cyclist is clear of the pillar.
+    val livePct = (liveSees * 100).toInt()
+    LaunchedEffect(mode, livePct, leanCm) {
+        if (!com.heartlinmachado.sightline.BuildConfig.DEBUG || mode != ViewMode.DRIVER) return@LaunchedEffect
+        android.util.Log.i("SightlineLean", "live $livePct $leanCm")
+    }
+
+    // Debug aid: shifts only the computed head, not the camera (metres, scene axes). For real head
+    // moves on the emulator use `pico-cli camera move` (scripts/demo-lean.sh).
     // adb shell settings put global sightline_lean 0.06,0,0
     var debugLean by remember { mutableStateOf<Vector3?>(null) }
     val leanCtx = androidx.compose.ui.platform.LocalContext.current
@@ -151,6 +208,11 @@ fun HomeStage() {
     }
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val sounds = remember { Sounds(ctx) }
+    DisposableEffect(sounds) { onDispose { sounds.release() } }
+    var soundOn by remember { mutableStateOf(sounds.on) }
+    // The chime plays once, when a lean first shows them.
+    LaunchedEffect(revealedCm) { if (revealedCm != null) sounds.reveal() }
     LaunchedEffect(Unit) { searchTick++ }
     LaunchedEffect(searchTick) {
         if (searchTick == 0) return@LaunchedEffect
@@ -180,16 +242,16 @@ fun HomeStage() {
     DisposableEffect(Unit) { onDispose { stopTableSearch() } }
 
     fun goToHiddenMoment() {
-        val r = replay ?: return
-        val i = hiddenIdx ?: return
+        val r = replayNow ?: return
+        val i = momentNow ?: return
         t = r.frames[i].t
         playing = false
-        revealedCm = null
+        reveal.reset(); revealedCm = null
     }
 
     fun switchSeat(m: ViewMode) {
         mode = m
-        revealedCm = null
+        reveal.reset(); revealedCm = null
         // In a seat the dashboard would hide the lower half of the panel, so lift it.
         refs.panel?.components?.get(TransformComponent::class.java)
             ?.setPosition(if (m == ViewMode.TABLE) PANEL_AT_TABLE else PANEL_IN_SEAT)
@@ -197,11 +259,48 @@ fun HomeStage() {
         if (m == ViewMode.DRIVER) goToHiddenMoment()
         val (head, yaw) = headInAnchor() ?: (Vector3(0f, 1.6f, 0f) to 0.0)
         // The driver faces the road; the cyclist starts out looking at the car.
-        val offset = replay?.let { r ->
+        val offset = replayNow?.let { r ->
             val f = frameAt(r, t)
             if (m == ViewMode.OTHER) -Math.toRadians(f.other.bearingLeftDeg(f.car.position)) else 0.0
         } ?: 0.0
         seat = SeatAnchor(head, yaw, offset)
+    }
+
+    // In the driver's seat the control panel sits low over the dashboard, the same for every story:
+    // under the line of sight over the dashboard, so it never covers the road (DashPanelTest).
+    LaunchedEffect(mode, seat, replay) {
+        val panelT = refs.panel?.components?.get(TransformComponent::class.java) ?: return@LaunchedEffect
+        // In the driver's seat only the control panel shows: the story and the "understood" details
+        // would sit in the windows. They come back at the table and in the other seat.
+        refs.story?.enabled = mode != ViewMode.DRIVER
+        val storyT = refs.story?.components?.get(TransformComponent::class.java) ?: return@LaunchedEffect
+        val s = seat
+        val sc = replay?.scenario
+        if (mode == ViewMode.DRIVER && s != null && sc != null) {
+            val dash = sc.cab.dashPanel()
+            val rel = dash.centre - sc.cab.driverEye
+            val yaw = s.headYaw
+            val fwd = Vector3(-kotlin.math.sin(yaw).toFloat(), 0f, -kotlin.math.cos(yaw).toFloat())
+            val right = Vector3(kotlin.math.cos(yaw).toFloat(), 0f, -kotlin.math.sin(yaw).toFloat())
+            panelT.setPosition(Vector3(
+                s.head.x + right.x * rel.x.toFloat() + fwd.x * rel.z.toFloat(),
+                s.head.y + rel.y.toFloat(),
+                s.head.z + right.z * rel.x.toFloat() + fwd.z * rel.z.toFloat(),
+            ))
+            // Face the driver: the panel's top leans away by the angle the eye looks down at it.
+            val c = kotlin.math.cos(dash.tiltRad).toFloat()
+            val sn = kotlin.math.sin(dash.tiltRad).toFloat()
+            val up = Vector3(fwd.x * sn, c, fwd.z * sn)
+            val normal = Vector3(right.y * up.z - right.z * up.y, right.z * up.x - right.x * up.z, right.x * up.y - right.y * up.x)
+            panelT.setQuaternion(quatFromBasis(right, up, normal))
+            panelT.setScaleVector(Vector3((DASH_PANEL_WIDTH_M / PANEL_WIDTH_M).toFloat()))
+        } else {
+            panelT.setPosition(if (mode == ViewMode.TABLE) PANEL_AT_TABLE else PANEL_IN_SEAT)
+            panelT.setQuaternion(yawQuat(-0.5))
+            panelT.setScaleVector(Vector3(1f))
+            storyT.setPosition(STORY_AT_TABLE)
+            storyT.setQuaternion(yawQuat(0.5))
+        }
     }
 
     /** Fade to dark, move, fade back. Debug builds can slow it: settings put global sightline_fade_ms 3000. */
@@ -212,6 +311,7 @@ fun HomeStage() {
         val outMs = total * 4 / 9
         val inMs = total - outMs
         switching = true
+        sounds.seatChange()
         scope.launch {
             val start = System.nanoTime()
             while (true) {
@@ -241,7 +341,38 @@ fun HomeStage() {
             val parts = dbg.split(":")
             kotlinx.coroutines.delay(1500)
             if (parts[0] == "STORY") {
-                autoStory = EXAMPLE_STORIES[(parts.getOrNull(1)?.toIntOrNull() ?: 0) % EXAMPLE_STORIES.size]
+                // STORY:n sends bundled example n; STORY:n:edit adds a word so it goes to the relay instead.
+                val ex = loadExamples(context)
+                if (ex.isNotEmpty()) {
+                    val story = ex[(parts.getOrNull(1)?.toIntOrNull() ?: 0) % ex.size].story
+                    autoStory = if (parts.getOrNull(2) == "edit") "$story Scary." else story
+                    ViewMode.values().firstOrNull { it.name == parts.getOrNull(3) }?.let { m ->
+                        kotlinx.coroutines.delay(2500); enter(m)
+                        parts.getOrNull(4)?.toDoubleOrNull()?.let { t = it; playing = false }
+                    }
+                }
+                return@LaunchedEffect
+            }
+            if (parts[0] == "FORM") {
+                // Debug: load a filled-in form from `settings put global sightline_form '{...}'`, then optionally a seat.
+                val json = android.provider.Settings.Global.getString(context.contentResolver, "sightline_form")
+                val r = runCatching { com.heartlinmachado.sightline.core.StoryForm.fromJson(json).toResult() }.getOrNull()
+                if (r is com.heartlinmachado.sightline.core.StoryResult.Ready) {
+                    scenario = r.scenario; summary = r.summary.ifBlank { null }; assumed = r.assumed
+                    fromStory = true; showDetails = true; t = 0.0; playing = true
+                    kotlinx.coroutines.delay(300)
+                    ViewMode.values().firstOrNull { it.name == parts.getOrNull(1) }?.let { enter(it) }
+                    parts.getOrNull(2)?.toDoubleOrNull()?.let { t = it; playing = false }
+                }
+                return@LaunchedEffect
+            }
+            if (parts[0] == "CLOSE") {
+                val ex = loadExamples(context)
+                if (ex.isNotEmpty()) autoStory = ex[(parts.getOrNull(1)?.toIntOrNull() ?: 0) % ex.size].story
+                kotlinx.coroutines.delay(3000)
+                closeup = true
+                t = parts.getOrNull(2)?.toDoubleOrNull() ?: 1.0
+                playing = false
                 return@LaunchedEffect
             }
             if (parts[0] == "VOICE") { autoVoice = parts.getOrNull(1) ?: "/data/local/tmp/story.pcm"; return@LaunchedEffect }
@@ -251,13 +382,30 @@ fun HomeStage() {
     }
 
     LaunchedEffect(scenario.other) { refs.scene?.kind = scenario.other }
+    LaunchedEffect(scenario.streetObjects, sceneReady) { refs.scene?.setStreetObjects(scenario.streetObjects) }
+    LaunchedEffect(scenario.carStop, sceneReady) {
+        refs.scene?.driverStop = com.heartlinmachado.sightline.core.FourWayStop.driverHasStopLine(scenario.carStop)
+    }
 
     // Per-frame: advance time, move the world, work out what the driver sees right now.
+    // Debug builds log frame times per view: the gaps between withFrameNanos calls.
+    val frameGaps = remember { mutableMapOf<ViewMode, com.heartlinmachado.sightline.core.FrameGaps>() }
+    var lastGapLog by remember { mutableStateOf(0L) }
     LaunchedEffect(replay) {
         var last = 0L
         while (isActive) {
             withFrameNanos { now ->
                 val dt = if (last == 0L) 0.0 else (now - last) / 1e9
+                if (com.heartlinmachado.sightline.BuildConfig.DEBUG && last != 0L && !switching) {
+                    frameGaps.getOrPut(mode) { com.heartlinmachado.sightline.core.FrameGaps() }.addNanos(now - last)
+                    if (now - lastGapLog > 5_000_000_000L) {
+                        lastGapLog = now
+                        for ((m, g) in frameGaps) android.util.Log.i(
+                            "SightlineFrames",
+                            "$m n=${g.count} median=${"%.2f".format(g.percentileMs(50.0))}ms p95=${"%.2f".format(g.percentileMs(95.0))}ms",
+                        )
+                    }
+                }
                 last = now
                 val r = replay ?: return@withFrameNanos
                 val endT = r.frames.last().t
@@ -268,8 +416,14 @@ fun HomeStage() {
                 val f = frameAt(r, t)
                 val scene = refs.scene ?: return@withFrameNanos
                 scene.grabPad.enabled = mode == ViewMode.TABLE
-                val before = liveSees
-                liveSees = applyView(scene, r.scenario, f, mode, seat, spot) { headInAnchor() }
+                val before = liveRecognises
+                val i = r.indexAt(t)
+                val highlight = mode == ViewMode.DRIVER && !playing && momentVerdict?.kind == VerdictKind.IN_VIEW && i == hiddenIdx
+                val look = if (closeup && mode == ViewMode.TABLE) applyCloseup(scene, f) { headInAnchor() }
+                else applyView(scene, r.scenario, f, mode, seat, spot, highlight) { headInAnchor() }
+                liveSees = look.seen
+                liveCause = look.hiddenBy
+                liveRecognises = look.recognisable
                 val head = headInAnchor()?.first
                 refs.veil?.let { v ->
                     v.enabled = fade > 0.001f
@@ -281,11 +435,9 @@ fun HomeStage() {
                     val dx = head.x - s.head.x
                     val dy = head.y - s.head.y
                     val dz = head.z - s.head.z
-                    leanCm = (kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) * 100).toInt()
+                    leanCm = kotlin.math.round(kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) * 100).toInt()
                     // They came into view because the user leaned, not because time moved on.
-                    if (!playing && revealedCm == null && leanCm >= 2 &&
-                        before < Replay.HIDDEN_BELOW && liveSees >= Replay.HIDDEN_BELOW
-                    ) revealedCm = leanCm
+                    revealedCm = reveal.update(playing, leanCm, before, liveRecognises)
                 } else leanCm = 0
             }
         }
@@ -362,10 +514,11 @@ fun HomeStage() {
             }
             attachments.entity(id = "story")?.apply {
                 components[TransformComponent::class.java]?.apply {
-                    setPosition(Vector3(-0.62f, 1.62f, -1.35f))
+                    setPosition(STORY_AT_TABLE)
                     setQuaternion(yawQuat(0.5))
                 }
                 anchor.addChild(this)
+                refs.story = this
             }
         },
         attachments = {
@@ -376,7 +529,10 @@ fun HomeStage() {
                         scenario = scenario,
                         assumed = assumed,
                         crosses = replay != null,
-                        onEdit = { sc, f ->
+                        onEdit = { edited, f ->
+                            // Street objects are placed again when the paths change, so they stay clear of both.
+                            val sc = if (edited.yourMovement != scenario.yourMovement || edited.otherApproach != scenario.otherApproach)
+                                edited.replaceStreetObjects() else edited
                             if (sc != scenario) { scenario = sc; t = 0.0; playing = true; if (mode != ViewMode.TABLE) enter(ViewMode.TABLE) }
                             assumed = assumed - f
                         },
@@ -411,6 +567,13 @@ fun HomeStage() {
                     playing = playing,
                     mode = mode,
                     liveSees = liveSees,
+                    liveCause = liveCause,
+                    liveRecognises = liveRecognises,
+                    verdict = verdict,
+                    sweep = sweep,
+                    ifStopped = ifStopped,
+                    momentKind = momentVerdict?.kind,
+                    otherView = otherView,
                     kind = scenario.other,
                     summary = summary,
                     spotSource = spot.source,
@@ -420,10 +583,10 @@ fun HomeStage() {
                     onPlay = {
                         if (replay != null && t >= replay.frames.last().t) t = 0.0
                         playing = !playing
-                        revealedCm = null
+                        reveal.reset(); revealedCm = null
                     },
-                    onRestart = { t = 0.0; playing = true; revealedCm = null },
-                    onScrub = { t = it.toDouble(); playing = false; revealedCm = null },
+                    onRestart = { t = 0.0; playing = true; reveal.reset(); revealedCm = null },
+                    onScrub = { t = it.toDouble(); playing = false; reveal.reset(); revealedCm = null },
                     atHiddenMoment = hiddenIdx != null && replay != null && !playing &&
                         kotlin.math.abs(t - replay.frames[hiddenIdx].t) < 1e-6,
                     hasHiddenMoment = hiddenIdx != null,
@@ -434,7 +597,9 @@ fun HomeStage() {
                     change = change,
                     toldOutcome = toldOutcome,
                     outcome = outcome,
-                    onChange = { c -> if (c != change) { change = c; t = 0.0; playing = true; revealedCm = null } },
+                    soundOn = soundOn,
+                    onSound = { soundOn = !soundOn; sounds.on = soundOn },
+                    onChange = { c -> if (c != change) { change = c; t = 0.0; playing = true; reveal.reset(); revealedCm = null } },
                 )
             }
         },
@@ -442,8 +607,24 @@ fun HomeStage() {
 }
 
 private fun frameAt(r: Replay, t: Double): Frame {
-    val i = (t / r.dt).toInt().coerceIn(0, r.frames.lastIndex)
-    return r.frames[i]
+    return r.frames[r.indexAt(t)]
+}
+
+/** Debug only: stand 3.2 m to the left of the cyclist or walker, life size, facing them. */
+private fun applyCloseup(scene: JunctionScene, f: Frame, head: () -> Pair<Vector3, Double>?): DriverView {
+    val (h, yaw) = head() ?: (Vector3(0f, 1.6f, 0f) to 0.0)
+    val eyeCore = f.other.toWorld(Vec3(-3.2, 1.5, 0.4))
+    val d = f.other.position - eyeCore
+    val psi = yaw - headingToYaw(kotlin.math.atan2(d.x, d.z))
+    val e = rotateY(eyeCore.toScene(), psi)
+    scene.root.components[TransformComponent::class.java]?.apply {
+        setPosition(Vector3(h.x - e.x, h.y - e.y, h.z - e.z))
+        setQuaternion(yawQuat(psi))
+        setScaleVector(Vector3(1f))
+    }
+    scene.showFar = true
+    scene.show(f, f.driverEye, f.driverSees)
+    return DriverView(f.driverSees, f.hiddenBy, f.driverSeesUpper)
 }
 
 /**
@@ -458,20 +639,23 @@ private fun applyView(
     mode: ViewMode,
     seat: SeatAnchor?,
     spot: TableSpot,
+    highlight: Boolean,
     head: () -> Pair<Vector3, Double>?,
-): Double {
+): DriverView {
     when (mode) {
         ViewMode.TABLE -> {
+            scene.showFar = false
             scene.root.components[TransformComponent::class.java]?.apply {
                 setPosition(spot.position)
                 setQuaternion(yawQuat(spot.yaw))
                 setScaleVector(Vector3(spot.scale))
             }
             scene.show(f, f.driverEye, f.driverSees)
-            return f.driverSees
+            return DriverView(f.driverSees, f.hiddenBy, f.driverSeesUpper)
         }
         ViewMode.DRIVER, ViewMode.OTHER -> {
-            val s = seat ?: return f.driverSees
+            scene.showFar = true
+            val s = seat ?: return DriverView(f.driverSees, f.hiddenBy, f.driverSeesUpper)
             val pose = if (mode == ViewMode.DRIVER) f.car else f.other
             val eyeCore = if (mode == ViewMode.DRIVER) f.driverEye
             else f.other.toWorld(Vec3(0.0, sc.other.eyeHeight, 0.0))
@@ -485,15 +669,15 @@ private fun applyView(
             }
             if (mode == ViewMode.OTHER) {
                 scene.show(f, f.driverEye, f.driverSees, inOtherSeat = true)
-                return f.driverSees
+                return DriverView(f.driverSees, f.hiddenBy, f.driverSeesUpper)
             }
             // Where the user's eyes really are, in junction coordinates.
             val live = head()?.first ?: s.head
             val local = rotateY(Vector3(live.x - pos.x, live.y - pos.y, live.z - pos.z), -psi)
             val eye = local.toCore()
-            val sees = driverSeesFrom(sc, f.car, f.other, eye)
-            scene.show(f, eye, sees, inDriverSeat = true)
-            return sees
+            val look = driverViewFrom(sc, f.car, f.other, eye)
+            scene.show(f, eye, look.seen, inDriverSeat = true, highlight = highlight)
+            return look
         }
     }
 }
@@ -505,6 +689,13 @@ private fun ControlPanel(
     playing: Boolean,
     mode: ViewMode,
     liveSees: Double,
+    liveCause: HiddenBy?,
+    liveRecognises: Boolean,
+    verdict: Verdict?,
+    sweep: com.heartlinmachado.sightline.core.Sweep?,
+    ifStopped: Verdict?,
+    momentKind: VerdictKind?,
+    otherView: OtherView?,
     kind: RoadUserKind,
     summary: String?,
     spotSource: TableSpot.Source,
@@ -523,11 +714,13 @@ private fun ControlPanel(
     change: Change,
     toldOutcome: Outcome?,
     outcome: Outcome?,
+    soundOn: Boolean,
+    onSound: () -> Unit,
     onChange: (Change) -> Unit,
 ) {
     Column(
-        modifier = Modifier.width(520.dp).background(PanelColor, RoundedCornerShape(28.dp)).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.width(520.dp).background(PanelColor, RoundedCornerShape(28.dp)).padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val placement = when {
             searching -> "Looking for a table in your room…"
@@ -537,7 +730,9 @@ private fun ControlPanel(
             else -> "No table found, so it's floating in front of you. Pinch and drag it to move it."
         }
         val who = if (kind == RoadUserKind.PEDESTRIAN) "the person on foot" else "the cyclist"
-        Text(summary ?: "Example: a cyclist from your left at a four-way stop", fontSize = 22.sp)
+        Text(summary ?: "Example: a cyclist from your left at a crossroads", fontSize = 22.sp)
+        // Kept near the top so a long panel can never push it out of sight.
+        Text("Estimated from your description. Not a record of what happened or of who was at fault.", fontSize = 14.sp)
 
         if (replay == null) {
             Text("These two paths never cross, so there is nothing to replay. Change the details on the left.")
@@ -553,10 +748,12 @@ private fun ControlPanel(
             }
         }
         // In the driver's seat the lean comes first: the lower part of this panel can sit behind the dashboard.
-        if (mode == ViewMode.DRIVER) LeanBox(who, atHiddenMoment, hasHiddenMoment, leanCm, revealedCm, liveSees >= Replay.HIDDEN_BELOW, hint, onHiddenMoment)
+        if (mode == ViewMode.TABLE && verdict != null) VerdictBox(verdict, sweep, ifStopped, who)
+        if (mode == ViewMode.DRIVER) MomentBox(momentKind, verdict, who, atHiddenMoment, hasHiddenMoment, leanCm, revealedCm, liveRecognises, hint, replay?.let { it.frames.last().t + it.stopShortBy - t }, onHiddenMoment)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onPlay) { Text(if (playing) "Pause" else "Play") }
             Button(onClick = onRestart) { Text("Replay") }
+            Button(onClick = onSound) { Text(if (soundOn) "Sound on" else "Sound off") }
         }
         Text(
             if (change == Change.WAIT) "%.1f s before they reached your path".format(end + replay.stopShortBy - t)
@@ -569,66 +766,160 @@ private fun ControlPanel(
             modifier = Modifier.fillMaxWidth(),
         )
         val pct = (liveSees * 100).toInt()
-        Text(
-            if (liveSees < Replay.HIDDEN_BELOW) "You can see $pct% of $who: hidden by the pillar"
+        // At the table the headline already says what was hidden; the live percentage is for the seats.
+        if (mode == ViewMode.DRIVER) Text(
+            if (liveSees < Replay.HIDDEN_BELOW && liveCause != null) "You can see $pct% of $who: hidden by ${causeLabel(liveCause)}"
             else "You can see $pct% of $who",
             fontSize = 20.sp,
         )
-        if (mode == ViewMode.OTHER) {
-            Text("${who.replaceFirstChar { it.uppercase() }} could see your car the whole time.")
-            Text(
-                "Hidden for %.1f of the last %.1f seconds."
-                    .format(replay.secondsHidden(), end),
-            )
+        if (mode == ViewMode.OTHER && otherView != null) {
+            Text(otherViewText(otherView, who), fontSize = 18.sp)
+            Text("Having a clear view doesn't mean they looked. The app can't know that.", fontSize = 15.sp)
         }
         if (mode == ViewMode.TABLE) ChangeBox(who, change, hint, toldOutcome, outcome, onChange)
         if (mode == ViewMode.TABLE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(placement, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            Text(placement, fontSize = 14.sp, modifier = Modifier.weight(1f))
             if (!searching && spotSource != TableSpot.Source.TABLE) Button(onClick = onFindTable) { Text("Find my table") }
         }
-        Text("Estimated from your description. Not a record of what happened or of who was at fault.", fontSize = 14.sp)
     }
 }
 
 
-/** The driver's-seat moment: stop where the pillar hid them, then lean to look around it. */
+/** The driver's-seat moment, different for each verdict. */
 @Composable
-private fun LeanBox(
+private fun MomentBox(
+    kind: VerdictKind?,
+    verdict: Verdict?,
     who: String,
-    atHiddenMoment: Boolean,
-    hasHiddenMoment: Boolean,
+    atMoment: Boolean,
+    hasMoment: Boolean,
     leanCm: Int,
     revealedCm: Int?,
     inViewNow: Boolean,
     hint: LeanHint?,
-    onHiddenMoment: () -> Unit,
+    /** Seconds from now to the meeting moment. */
+    toMeet: Double?,
+    onMoment: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().background(LeanColor, RoundedCornerShape(18.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        when {
-            !hasHiddenMoment -> Text("The pillar never hid $who in this replay.")
-            revealedCm != null -> {
-                Text(
-                    if (inViewNow) "There they are. You leaned $revealedCm cm."
-                    else "You saw them when you leaned $revealedCm cm. Lean again to look.",
-                    fontSize = 22.sp,
-                )
-                if (hint != null && hint.cm > 0) {
-                    Text("From the usual seat, about ${hint.cm} cm ${hint.direction.label} was enough to see them here.")
+        val part = verdict?.part?.label ?: "the car"
+        val thing = verdict?.objectType?.label ?: "something on the street"
+        when (kind) {
+            null -> Text("Nothing to pause on in this replay.")
+            VerdictKind.HIDDEN_BY_CAR -> when {
+                revealedCm != null -> {
+                    Text(
+                        if (inViewNow) com.heartlinmachado.sightline.core.leanRevealText(revealedCm)
+                        else com.heartlinmachado.sightline.core.leanRevealText(revealedCm) + " Lean again to look.",
+                        fontSize = 22.sp,
+                    )
+                    if (hint != null) Text("From the usual seat, about ${hint.cm} cm ${hint.direction.label} was enough to see them here.")
                 }
+                atMoment -> {
+                    Text("Paused where $part hid $who.", fontSize = 20.sp)
+                    if (hint != null) Text("Lean a little, forward or sideways, to look around it. You've moved $leanCm cm.")
+                    else Text("A small lean from your seat wouldn't have shown them here.")
+                }
+                else -> Text("$part hid $who for a while.".replaceFirstChar { it.uppercase() })
             }
-            atHiddenMoment -> {
-                Text("Paused where the pillar hid $who.", fontSize = 20.sp)
-                Text("Lean a little, forward or sideways, to look around it. You've moved $leanCm cm.")
-            }
-            else -> Text("Lean forward or sideways to look around the pillar.")
+            VerdictKind.HIDDEN_BY_STREET ->
+                if (atMoment) {
+                    Text("Paused just before $who comes out from behind $thing.", fontSize = 20.sp)
+                    Text("Leaning wouldn't help here: $thing hid them from you, and you from them.")
+                } else Text("${thing.replaceFirstChar { it.uppercase() }} hid $who for a while.")
+            VerdictKind.BEHIND_YOU ->
+                if (atMoment) {
+                    Text("Paused while $who is behind you, outside what you can see by turning your head.", fontSize = 20.sp)
+                    Text("Look over your shoulder. A mirror or shoulder check might have shown them; this replay doesn't model mirrors.")
+                } else Text("${who.replaceFirstChar { it.uppercase() }} was behind you for a while.")
+            VerdictKind.IN_VIEW ->
+                if (atMoment) {
+                    Text("Paused %.1f s before you would have met. You can see $who here; they're highlighted.".format(toMeet ?: 0.0), fontSize = 20.sp)
+                    Text("In this replay nothing hid them from you for longer than half a second.")
+                } else Text("In this replay nothing blocked your view of $who.")
         }
-        if (hasHiddenMoment && !atHiddenMoment) {
-            Button(onClick = onHiddenMoment) { Text("Go to when they were hidden") }
+        if (hasMoment && !atMoment) {
+            Button(onClick = onMoment) {
+                Text(
+                    when (kind) {
+                        VerdictKind.IN_VIEW -> "Go to just before you met"
+                        VerdictKind.BEHIND_YOU -> "Go to when they were behind you"
+                        else -> "Go to when they were hidden"
+                    },
+                )
+            }
         }
     }
+}
+
+/** The headline: what the replay shows, worked out from the frames. Never who was at fault. */
+@Composable
+private fun VerdictBox(v: Verdict, sweep: com.heartlinmachado.sightline.core.Sweep?, ifStopped: Verdict?, who: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().background(LeanColor, RoundedCornerShape(18.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        val lines = verdictLines(v, who)
+        Text(lines.first(), fontSize = 18.sp)
+        // A guessed stop that would change the answer goes right under the headline, just as big.
+        if (ifStopped != null) Text(com.heartlinmachado.sightline.core.stopLine(ifStopped), fontSize = 18.sp)
+        // If guessed speeds could change the answer, say so right under the headline, just as big.
+        if (sweep != null) Text(sweepLine(v, sweep), fontSize = if (sweep.changes) 18.sp else 15.sp)
+        for (line in lines.drop(1)) Text(line, fontSize = 15.sp)
+    }
+}
+
+/** "The left windscreen pillar hid them in 4 of 9 likely speed combinations." */
+fun sweepLine(v: Verdict, s: com.heartlinmachado.sightline.core.Sweep): String {
+    val n = s.counts[v.kind] ?: 0
+    val what = when (v.kind) {
+        VerdictKind.HIDDEN_BY_CAR -> "${v.part?.label ?: "the car"} hid them"
+        VerdictKind.HIDDEN_BY_STREET -> "${v.objectType?.label ?: "something on the street"} hid them"
+        VerdictKind.BEHIND_YOU -> "they were behind you"
+        VerdictKind.IN_VIEW -> "nothing blocked your view"
+    }
+    return if (!s.changes) "Speeds were guessed, but the result is the same in all ${s.total} likely speed combinations."
+    else "Speeds were guessed, and they matter: $what in $n of ${s.total} likely speed combinations."
+}
+
+/** Plain-language lines for a verdict: the headline first. */
+fun verdictLines(v: Verdict, who: String): List<String> {
+    val Who = who.replaceFirstChar { it.uppercase() }
+    val lines = mutableListOf<String>()
+    when (v.kind) {
+        VerdictKind.HIDDEN_BY_CAR -> lines += "${(v.part?.label ?: "the car").replaceFirstChar { it.uppercase() }} hid $who from you for %.1f s.".format(v.longestHidden)
+        VerdictKind.HIDDEN_BY_STREET -> lines += "${(v.objectType?.label ?: "something on the street").replaceFirstChar { it.uppercase() }} hid $who from you for %.1f s, and hid you from them.".format(v.longestHidden)
+        VerdictKind.BEHIND_YOU -> {
+            lines += "$Who was behind you, outside what you can see by turning your head, for %.1f s.".format(v.longestHidden)
+            lines += "A mirror or shoulder check might have shown them. The app doesn't model mirrors."
+        }
+        VerdictKind.IN_VIEW -> {
+            lines += "In this replay, nothing blocked your view. $Who was in view for %.1f of the last %.1f seconds.".format(v.secondsInView, v.windowSeconds)
+            lines += "The app can't know about glare, distraction or other traffic."
+        }
+    }
+    val also = v.alsoHiddenBy.map(::causeLabel).distinct()
+    if (also.isNotEmpty()) lines += "Also hidden briefly by " + also.joinToString(" and ") + "."
+    return lines
+}
+
+fun causeLabel(c: HiddenBy): String = when (c) {
+    HiddenBy.OutsideLookRange -> "being behind you"
+    is HiddenBy.Part -> c.kind.label
+    is HiddenBy.StreetObject -> c.type.label
+}
+
+/** What the other road user had a clear view of. "Clear view", because we don't know whether they looked. */
+fun otherViewText(o: OtherView, who: String): String {
+    val Who = who.replaceFirstChar { it.uppercase() }
+    val time = if (o.secondsClear >= o.windowSeconds - 1e-6) "the whole time"
+    else "for %.1f of the last %.1f seconds".format(o.secondsClear, o.windowSeconds)
+    val facing = if (o.facingCar) "Your car was within a turn of their head." else "Your car was mostly behind them."
+    val blocked = o.blockedBy?.let { " ${it.label.replaceFirstChar { c -> c.uppercase() }} hid it the rest of the time." } ?: ""
+    return "$Who had a clear view of your car $time.$blocked $facing"
 }
 
 private val LeanColor = androidx.compose.ui.graphics.Color(0x33FFB020)
@@ -664,9 +955,9 @@ private fun ChangeBox(
                 Button(onClick = { onChange(c) }) { Text(if (c == change) "• $label" else label) }
             }
         }
-        Text("As told, ${who} came " + inViewText(told, "you met"), fontSize = 16.sp)
+        Text("Change one thing and replay the same moment. As told, ${who} came " + inViewText(told, "you met"), fontSize = 15.sp)
         when (change) {
-            Change.AS_TOLD -> Text("Change one thing and replay the same moment.", fontSize = 16.sp)
+            Change.AS_TOLD -> {}
             Change.LEAN -> Text(
                 "Leaning ${hint?.cm} cm ${hint?.direction?.label} the whole way: " + inViewText(now, "you met"),
                 fontSize = 16.sp,

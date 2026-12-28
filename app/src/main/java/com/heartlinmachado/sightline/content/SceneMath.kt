@@ -66,3 +66,19 @@ fun quatFromUp(dir: Vector3): Quat {
     val n = sqrt(x * x + y * y + z * z + w * w)
     return Quat(x / n, y / n, z / n, w / n)
 }
+
+/** Rotation whose local x, y and z axes point along the given unit vectors (a right-handed basis). */
+fun quatFromBasis(xa: Vector3, ya: Vector3, za: Vector3): Quat {
+    val m00 = xa.x; val m10 = xa.y; val m20 = xa.z
+    val m01 = ya.x; val m11 = ya.y; val m21 = ya.z
+    val m02 = za.x; val m12 = za.y; val m22 = za.z
+    val tr = m00 + m11 + m22
+    val q = when {
+        tr > 0 -> { val s = sqrt(tr + 1f) * 2f; Quat((m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25f * s) }
+        m00 > m11 && m00 > m22 -> { val s = sqrt(1f + m00 - m11 - m22) * 2f; Quat(0.25f * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s) }
+        m11 > m22 -> { val s = sqrt(1f + m11 - m00 - m22) * 2f; Quat((m01 + m10) / s, 0.25f * s, (m12 + m21) / s, (m02 - m20) / s) }
+        else -> { val s = sqrt(1f + m22 - m00 - m11) * 2f; Quat((m02 + m20) / s, (m12 + m21) / s, 0.25f * s, (m10 - m01) / s) }
+    }
+    val n = sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+    return Quat(q.x / n, q.y / n, q.z / n, q.w / n)
+}

@@ -1,0 +1,82 @@
+{
+  "notes": "Saved responses from the real story reader (local relay, 2026-12-27), used only when the example's text is sent unedited, so the examples work offline. The verdicts are worked out on the headset from these forms, not saved.",
+  "examples": [
+    {
+      "label": "Bike from the left",
+      "story": "I was driving straight through a crossroads at about 25 mph, no stop sign on my side, and a cyclist doing about 11 mph came from my left out of nowhere. I braked hard.",
+      "form": {
+        "usable": true,
+        "not_supported": null,
+        "teller": "DRIVER",
+        "car_movement": "STRAIGHT",
+        "road_user": "CYCLIST",
+        "came_from": "FROM_LEFT",
+        "car_stop": "NO_STOP",
+        "street_object": "NONE",
+        "street_object_side": "UNKNOWN",
+        "car_speed_kmh": 40.2,
+        "other_speed_kmh": 17.7,
+        "stated": [
+          "CAR_MOVEMENT",
+          "ROAD_USER",
+          "CAME_FROM",
+          "CAR_SPEED",
+          "OTHER_SPEED",
+          "CAR_STOP"
+        ],
+        "question": null,
+        "summary": "I was driving straight through a crossroads at about 25 mph with no stop sign on my side when a cyclist doing about 11 mph came from my left, and I braked hard."
+      }
+    },
+    {
+      "label": "Bike behind a van",
+      "story": "I was driving straight through a crossroads, no stop sign on my side, and a cyclist shot out from my right, from behind a van parked on the corner. I braked hard.",
+      "form": {
+        "usable": true,
+        "not_supported": null,
+        "teller": "DRIVER",
+        "car_movement": "STRAIGHT",
+        "road_user": "CYCLIST",
+        "came_from": "FROM_RIGHT",
+        "car_stop": "NO_STOP",
+        "street_object": "PARKED_VAN",
+        "street_object_side": "RIGHT",
+        "car_speed_kmh": null,
+        "other_speed_kmh": null,
+        "stated": [
+          "CAR_MOVEMENT",
+          "ROAD_USER",
+          "CAME_FROM",
+          "CAR_STOP"
+        ],
+        "question": null,
+        "summary": "I was driving straight through a crossroads with no stop sign on my side when a cyclist came out from my right from behind a van parked on the corner, and I braked hard."
+      }
+    },
+    {
+      "label": "Walker from the left",
+      "story": "I was driving straight through a crossroads, no stop sign on my side, and a man crossing the road from my left walked out in front of me. I braked in time.",
+      "form": {
+        "usable": true,
+        "not_supported": null,
+        "teller": "DRIVER",
+        "car_movement": "STRAIGHT",
+        "road_user": "PEDESTRIAN",
+        "came_from": "FROM_LEFT",
+        "car_stop": "NO_STOP",
+        "street_object": "NONE",
+        "street_object_side": "UNKNOWN",
+        "car_speed_kmh": null,
+        "other_speed_kmh": null,
+        "stated": [
+          "CAR_MOVEMENT",
+          "ROAD_USER",
+          "CAME_FROM",
+          "CAR_STOP"
+        ],
+        "question": null,
+        "summary": "I was driving straight through a crossroads with no stop sign on my side when a man crossing from my left walked out in front of me, and I braked in time."
+      }
+    }
+  ]
+}

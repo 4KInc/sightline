@@ -13,7 +13,23 @@ data class Frame(
     val distance: Double,
     /** Where the other road user appears to the driver, degrees left of straight ahead. */
     val bearingLeftDeg: Double,
-)
+    /** Why the driver couldn't see them, or null when they could (driverSees above the threshold). */
+    val hiddenBy: HiddenBy? = null,
+    /** Where the car appears to the other road user, degrees left of where they are heading. */
+    val otherBearingLeftDeg: Double = 0.0,
+    /** Whether the driver could see at least one head, shoulder or torso point. */
+    val driverSeesUpper: Boolean = false,
+) {
+    /** Enough of them, including head, shoulders or body, to tell someone is there. */
+    val driverRecognises: Boolean get() = driverSees >= Replay.HIDDEN_BELOW && driverSeesUpper
+}
+
+/** What kept someone out of the driver's sight in one frame. */
+sealed interface HiddenBy {
+    data object OutsideLookRange : HiddenBy
+    data class Part(val kind: BlockerKind) : HiddenBy
+    data class StreetObject(val type: StreetObjectType) : HiddenBy
+}
 
 data class Replay(
     val scenario: Scenario,
@@ -49,6 +65,34 @@ data class Replay(
 
 private fun kmh(v: Double) = v / 3.6
 
+/** Where the car is along its path [toGo] seconds before the meeting moment. */
+sealed interface CarMotion {
+    fun sAt(toGo: Double): Double
+
+    class Constant(private val meetS: Double, private val speed: Double) : CarMotion {
+        override fun sAt(toGo: Double) = meetS - speed * toGo
+    }
+
+    /**
+     * Waits at [startS], then pulls away at a steady [accel] so it reaches [meetS] exactly at
+     * the meeting moment. Position and speed are continuous; it never rolls backwards.
+     */
+    class FromStop(private val startS: Double, private val meetS: Double, private val accel: Double) : CarMotion {
+        /** Seconds from setting off to the meeting moment. */
+        val moveSeconds = kotlin.math.sqrt(2 * (meetS - startS) / accel)
+        override fun sAt(toGo: Double): Double {
+            val moving = (moveSeconds - toGo).coerceAtLeast(0.0)
+            return startS + 0.5 * accel * moving * moving
+        }
+    }
+}
+
+/** The car's motion for this scenario, timed so it reaches [conflict] at the meeting moment. */
+fun carMotion(sc: Scenario, conflict: Conflict): CarMotion = when (sc.carStop) {
+    CarStop.STOPPED -> CarMotion.FromStop(FourWayStop.stopLineS(sc.cab.length), conflict.carS, sc.setOffAccel)
+    CarStop.ROLLED, CarStop.NO_STOP -> CarMotion.Constant(conflict.carS, kmh(sc.yourSpeedKmh))
+}
+
 /**
  * Rebuilds the [seconds] leading up to the moment both would have reached the same spot.
  * Stops [stopShortBy] seconds early: it is a near miss, not a crash.
@@ -64,9 +108,10 @@ fun buildReplay(
     val carPath = FourWayStop.carPath(sc.yourMovement)
     val otherPath = FourWayStop.otherPath(sc.otherApproach)
     val conflict = findConflict(carPath, otherPath) ?: return null
-    val vc = kmh(sc.yourSpeedKmh)
+    val motion = carMotion(sc, conflict)
     val vo = kmh(sc.otherSpeedKmh)
-    val blockersLocal = sc.cab.blockers()
+    val blockersLocal = sc.cab.taggedBlockers()
+    val street = streetBlockers(sc)
     val otherTargetsLocal = sc.other.bodyPoints()
     val carTargetsLocal = sc.cab.bodyPoints()
     val eyeLocal = sc.cab.driverEye + sc.driverLean
@@ -76,26 +121,27 @@ fun buildReplay(
     val end = seconds - stopShortBy
     while (t <= end + 1e-9) {
         val toGo = seconds - t
-        val car = carPath.poseAt(conflict.carS - vc * (toGo + carDelay))
+        // Waiting carDelay seconds longer shifts the car's whole timeline later.
+        val car = carPath.poseAt(motion.sAt(toGo + carDelay))
         val other = otherPath.poseAt(conflict.otherS - vo * toGo)
         val eye = car.toWorld(eyeLocal)
-        val blockers = blockersLocal.map { q -> q.map(car::toWorld) }
-        val otherPts = otherTargetsLocal.map(other::toWorld)
-        val inLookRange = kotlin.math.abs(car.bearingLeftDeg(other.position)) <= sc.driverLookLimitDeg
-        val driverSees = if (inLookRange) visibleFraction(eye, otherPts, blockers) else 0.0
+        val look = driverLook(sc, car, other, eye, blockersLocal, street)
         val otherEye = other.toWorld(Vec3(0.0, sc.other.eyeHeight, 0.0))
         val carPts = carTargetsLocal.map(car::toWorld)
-        // Nothing stands between them in this simple junction, so the other can see the car.
-        val otherSees = visibleFraction(otherEye, carPts, emptyList())
+        // Only street objects can come between them and the car (the car can't hide itself).
+        val otherSees = visibleFraction(otherEye, carPts, street.map { it.first })
         frames += Frame(
             t = t,
             car = car,
             other = other,
             driverEye = eye,
-            driverSees = driverSees,
+            driverSees = look.seen,
             otherSees = otherSees,
             distance = (other.position - car.position).length,
             bearingLeftDeg = car.bearingLeftDeg(other.position),
+            hiddenBy = look.hiddenBy,
+            otherBearingLeftDeg = other.bearingLeftDeg(car.position),
+            driverSeesUpper = look.upperSeen,
         )
         t += dt
     }
@@ -103,13 +149,51 @@ fun buildReplay(
 }
 
 /**
+ * What the driver sees of the other road user: the share of sample points in view, what hid them
+ * when that share is under the hidden threshold, and whether any head, shoulder or torso point is
+ * in view.
+ */
+data class DriverView(val seen: Double, val hiddenBy: HiddenBy?, val upperSeen: Boolean) {
+    /**
+     * Enough of them to tell someone is there: at least the hidden threshold AND some of their
+     * head, shoulders or body. Used for lean hints and "They appeared"; verdicts use [seen] alone.
+     */
+    val recognisable: Boolean get() = seen >= Replay.HIDDEN_BELOW && upperSeen
+}
+
+/**
  * How much of the other road user the driver sees from [eye] (world frame), for live use
  * when the real head position in the headset stands in for the driver's eyes.
  */
-fun driverSeesFrom(sc: Scenario, car: Pose, other: Pose, eye: Vec3): Double {
-    if (kotlin.math.abs(car.bearingLeftDeg(other.position)) > sc.driverLookLimitDeg) return 0.0
-    val blockers = sc.cab.blockers().map { q -> q.map(car::toWorld) }
-    return visibleFraction(eye, sc.other.bodyPoints().map(other::toWorld), blockers)
+fun driverSeesFrom(sc: Scenario, car: Pose, other: Pose, eye: Vec3): Double = driverViewFrom(sc, car, other, eye).seen
+
+/** Like [driverSeesFrom], plus what hid them when they're mostly hidden. */
+fun driverLookFrom(sc: Scenario, car: Pose, other: Pose, eye: Vec3): Pair<Double, HiddenBy?> =
+    driverViewFrom(sc, car, other, eye).let { it.seen to it.hiddenBy }
+
+/** Everything [driverLook] works out, from a live [eye]. */
+fun driverViewFrom(sc: Scenario, car: Pose, other: Pose, eye: Vec3): DriverView =
+    driverLook(sc, car, other, eye, sc.cab.taggedBlockers(), streetBlockers(sc))
+
+private fun streetBlockers(sc: Scenario): List<Pair<Quad, HiddenBy>> =
+    sc.streetObjects.flatMap { o -> o.quads().map { it to HiddenBy.StreetObject(o.type) } }
+
+/**
+ * Share of the other road user the driver sees from [eye], and if that's under the hidden
+ * threshold, what hid them: outside the look range, or the nearest blocker on most blocked rays.
+ */
+private fun driverLook(
+    sc: Scenario, car: Pose, other: Pose, eye: Vec3,
+    cabLocal: List<Blocker>, street: List<Pair<Quad, HiddenBy>>,
+): DriverView {
+    if (kotlin.math.abs(car.bearingLeftDeg(other.position)) > sc.driverLookLimitDeg) return DriverView(0.0, HiddenBy.OutsideLookRange, false)
+    val all = cabLocal.map { b -> b.quad.map(car::toWorld) to (HiddenBy.Part(b.kind) as HiddenBy) } + street
+    val samples = sc.other.figure.points
+    val hits = samples.map { firstHit(eye, other.toWorld(it.at), all) }
+    val seen = hits.count { it == null }.toDouble() / samples.size
+    val upper = samples.indices.any { samples[it].region.upper && hits[it] == null }
+    val cause = if (seen < Replay.HIDDEN_BELOW) hits.filterNotNull().groupingBy { it }.eachCount().maxByOrNull { it.value }?.key else null
+    return DriverView(seen, cause, upper)
 }
 
 /** Directions a seated driver can lean, in the car's frame (x = right, z = forward). */
@@ -122,6 +206,12 @@ enum class LeanDirection(val label: String, val local: Vec3) {
 
 /** The smallest lean, from the usual seat, that would have shown the other road user. */
 data class LeanHint(val direction: LeanDirection, val cm: Int)
+
+/**
+ * The frame showing at time [t]. Frame times are sums of [Replay.dt], so a frame's own time can
+ * land a hair under i * dt; the small allowance keeps that time on frame i, not the one before.
+ */
+fun Replay.indexAt(t: Double): Int = kotlin.math.floor(t / dt + 1e-6).toInt().coerceIn(0, frames.lastIndex)
 
 /**
  * The moment to stop on and look around the pillar: the middle of the longest stretch the
@@ -142,7 +232,8 @@ fun Replay.hiddenMomentIndex(threshold: Double = Replay.HIDDEN_BELOW): Int? {
 
 /**
  * How far the driver would have had to lean from their usual seat, in whole centimetres,
- * to see at least [threshold] of the other road user at [frame]. Tries each direction a
+ * to see at least [threshold] of the other road user at [frame], including some of their head,
+ * shoulders or body. Tries each direction a
  * centimetre at a time up to [maxCm]; null if no lean that small would have helped.
  */
 fun leanToSee(
@@ -151,12 +242,13 @@ fun leanToSee(
     threshold: Double = Replay.HIDDEN_BELOW,
     maxCm: Int = 40,
 ): LeanHint? {
-    if (frame.driverSees >= threshold) return LeanHint(LeanDirection.FORWARD, 0)
+    fun enough(v: DriverView) = v.seen >= threshold && v.upperSeen
+    if (enough(driverViewFrom(sc, frame.car, frame.other, frame.driverEye))) return LeanHint(LeanDirection.FORWARD, 0)
     val seat = frame.car.toLocal(frame.driverEye)
     for (cm in 1..maxCm) {
         for (dir in LeanDirection.entries) {
             val eye = frame.car.toWorld(seat + dir.local * (cm / 100.0))
-            if (driverSeesFrom(sc, frame.car, frame.other, eye) >= threshold) return LeanHint(dir, cm)
+            if (enough(driverViewFrom(sc, frame.car, frame.other, eye))) return LeanHint(dir, cm)
         }
     }
     return null
@@ -184,7 +276,8 @@ fun Replay.outcome(threshold: Double = Replay.HIDDEN_BELOW): Outcome {
     }
     val end = frames.last()
     val meetT = end.t + stopShortBy
-    val shortBy = (scenario.yourSpeedKmh / 3.6) * carDelay
+    // Where the car really was at the meeting moment, from its own motion (not speed x delay).
+    val shortBy = conflict.carS - carMotion(scenario, conflict).sAt(carDelay)
     return Outcome(
         secondsHidden = secondsHidden(threshold),
         inViewFor = firstOfLastRun?.let { meetT - it.t },

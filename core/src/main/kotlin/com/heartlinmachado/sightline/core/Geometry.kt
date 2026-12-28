@@ -60,22 +60,37 @@ data class Quad(val p0: Vec3, val p1: Vec3, val p2: Vec3, val p3: Vec3) {
  * True if the straight segment from [from] to [to] passes through [tri]
  * strictly between its ends (Moller-Trumbore).
  */
-fun segmentHitsTriangle(from: Vec3, to: Vec3, tri: Triangle, eps: Double = 1e-9): Boolean {
+fun segmentHitsTriangle(from: Vec3, to: Vec3, tri: Triangle, eps: Double = 1e-9): Boolean =
+    segmentHitT(from, to, tri, eps) != null
+
+/** Where along the segment (0..1) it passes through [tri], or null if it doesn't. */
+fun segmentHitT(from: Vec3, to: Vec3, tri: Triangle, eps: Double = 1e-9): Double? {
     val dir = to - from
     val e1 = tri.b - tri.a
     val e2 = tri.c - tri.a
     val p = dir cross e2
     val det = e1 dot p
-    if (abs(det) < eps) return false
+    if (abs(det) < eps) return null
     val inv = 1.0 / det
     val s = from - tri.a
     val u = (s dot p) * inv
-    if (u < 0.0 || u > 1.0) return false
+    if (u < 0.0 || u > 1.0) return null
     val q = s cross e1
     val v = (dir dot q) * inv
-    if (v < 0.0 || u + v > 1.0) return false
+    if (v < 0.0 || u + v > 1.0) return null
     val t = (e2 dot q) * inv
-    return t > 1e-6 && t < 1.0 - 1e-6
+    return if (t > 1e-6 && t < 1.0 - 1e-6) t else null
+}
+
+/** The nearest of [blockers] the segment passes through, with its tag, or null if nothing is in the way. */
+fun <T> firstHit(from: Vec3, to: Vec3, blockers: List<Pair<Quad, T>>): T? {
+    var best = Double.MAX_VALUE
+    var tag: T? = null
+    for ((q, k) in blockers) for (tri in q.triangles) {
+        val t = segmentHitT(from, to, tri) ?: continue
+        if (t < best) { best = t; tag = k }
+    }
+    return tag
 }
 
 fun segmentBlocked(from: Vec3, to: Vec3, blockers: List<Quad>): Boolean =

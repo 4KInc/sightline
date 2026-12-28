@@ -1,11 +1,17 @@
 package com.heartlinmachado.sightline.content
 
 import com.heartlinmachado.sightline.core.CabGeometry
+import com.heartlinmachado.sightline.core.FigurePaint
+import com.heartlinmachado.sightline.core.FigureShape
 import com.heartlinmachado.sightline.core.FourWayStop
 import com.heartlinmachado.sightline.core.Frame
 import com.heartlinmachado.sightline.core.Pose
+import com.heartlinmachado.sightline.core.Quad
 import com.heartlinmachado.sightline.core.RoadUserKind
+import com.heartlinmachado.sightline.core.StreetObject
+import com.heartlinmachado.sightline.core.StreetObjectType
 import com.heartlinmachado.sightline.core.Vec3
+import com.heartlinmachado.sightline.core.lookBoxes
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.InteractableComponent
@@ -78,6 +84,35 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         place(Vector3(0f, 1.5f, 0f))
     }
 
+    private val stopMarks = Entity()
+    /** The street beyond the table model: roads running on, buildings and trees. Seats only. */
+    private val farRoot = Entity().apply { enabled = false }
+
+    /** Show the far street (in the seats) or not (at the table, where it would spill off the table). */
+    var showFar: Boolean = false
+        set(v) { if (v != field) { field = v; farRoot.enabled = v } }
+    private val streetRoot = Entity()
+    private val streetMats = mapOf(
+        StreetObjectType.PARKED_CAR to mat(0.55f, 0.58f, 0.62f),
+        StreetObjectType.PARKED_VAN to mat(0.88f, 0.88f, 0.84f),
+        StreetObjectType.HEDGE_OR_WALL to mat(0.22f, 0.45f, 0.20f),
+    )
+    private val streetShown = mutableListOf<Entity>()
+
+    /** A soft yellow glow around the other road user, for the moment they first come into view. */
+    private val halo = ModelEntity(
+        MeshResource.createSphere(radius = 1.1f),
+        UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(Color4(1f, 0.85f, 0.2f, 1f))
+            setOpacity(0.28f)
+            setDepthWrite(false)
+        },
+    )
+
+    /** Show the stop line and sign on the driver's approach. */
+    var driverStop: Boolean = true
+        set(v) { field = v; stopMarks.enabled = v }
+
     /** Which road user is shown; both figures are built once and swapped. */
     var kind: RoadUserKind = initialKind
         set(v) { field = v; applyKind() }
@@ -85,8 +120,14 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     init {
         buildRoad()
         buildCar()
-        val jacket = mat(1.0f, 0.62f, 0.05f)
-        val dark = mat(0.1f, 0.1f, 0.1f)
+        val figure = FigureMats(
+            jacket = mat(1.0f, 0.62f, 0.05f),
+            trousers = mat(0.16f, 0.18f, 0.24f),
+            skin = mat(0.86f, 0.68f, 0.55f),
+            helmet = mat(0.93f, 0.93f, 0.95f),
+            frame = mat(0.80f, 0.12f, 0.16f),
+            tyre = mat(0.07f, 0.07f, 0.08f),
+        )
         val see = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4(1f, 0.15f, 0.15f, 1f))
             setOpacity(0.55f)
@@ -94,14 +135,17 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             setDepthWrite(false)
         }
         for (k in RoadUserKind.entries) {
-            otherForms[k] = Entity().also { buildOther(it, k, jacket, dark); other.addChild(it) }
-            ghostForms[k] = Entity().also { buildOther(it, k, see, see); ghost.addChild(it) }
+            otherForms[k] = Entity().also { buildOther(it, k, figure); other.addChild(it) }
+            ghostForms[k] = Entity().also { buildOther(it, k, FigureMats(see, see, see, see, see, see)); ghost.addChild(it) }
         }
         applyKind()
         ghost.enabled = false
         sightLine = beam(Vector3(0f), Vector3(0f, 1f, 0f), 0.04f, seen)
         hiddenLine = beam(Vector3(0f), Vector3(0f, 1f, 0f), 0.04f, hidden)
         hiddenLine.enabled = false
+        root.addChild(streetRoot)
+        halo.enabled = false
+        root.addChild(halo)
         root.addChild(car)
         root.addChild(other)
         root.addChild(ghost)
@@ -114,73 +158,124 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         val asphalt = mat(0.22f, 0.23f, 0.25f)
         val paint = mat(0.92f, 0.92f, 0.88f)
         val kerb = mat(0.55f, 0.55f, 0.52f)
-        val arm = 40f
+        val arm = com.heartlinmachado.sightline.core.STREET_NEAR.toFloat()
         val w = (FourWayStop.HALF_ROAD * 2).toFloat()
         // Two crossing roads, slightly above the floor of the scene.
         root.addChild(box(Vector3(w, 0.02f, arm * 2), asphalt).also { it.place(Vector3(0f, 0.01f, 0f)) })
         root.addChild(box(Vector3(arm * 2, 0.02f, w), asphalt).also { it.place(Vector3(0f, 0.011f, 0f)) })
         val h = FourWayStop.HALF_ROAD.toFloat()
-        // Centre lines outside the junction box, and a stop line on each approach.
-        for (sign in listOf(-1f, 1f)) {
-            val mid = sign * (h + (arm - h) / 2)
-            val len = arm - h
-            root.addChild(box(Vector3(0.12f, 0.025f, len), paint).also { it.place(Vector3(0f, 0.012f, mid)) })
-            root.addChild(box(Vector3(len, 0.025f, 0.12f), paint).also { it.place(Vector3(mid, 0.012f, 0f)) })
-        }
-        // Stop lines: right-hand half of each approach (north/south roads use scene z).
-        root.addChild(box(Vector3(h, 0.026f, 0.35f), paint).also { it.place(Vector3(h / 2, 0.013f, h + 0.2f)) })
-        root.addChild(box(Vector3(h, 0.026f, 0.35f), paint).also { it.place(Vector3(-h / 2, 0.013f, -h - 0.2f)) })
-        root.addChild(box(Vector3(0.35f, 0.026f, h), paint).also { it.place(Vector3(-h - 0.2f, 0.013f, h / 2)) })
-        root.addChild(box(Vector3(0.35f, 0.026f, h), paint).also { it.place(Vector3(h + 0.2f, 0.013f, -h / 2)) })
-        // Corner blocks so the junction reads as a street corner from above.
-        for (sx in listOf(-1f, 1f)) for (sz in listOf(-1f, 1f)) {
-            val size = 6f
-            root.addChild(
-                box(Vector3(size, 0.15f, size), kerb).also {
-                    it.place(Vector3(sx * (h + size / 2), 0.075f, sz * (h + size / 2)))
-                },
+        // Lines, kerbs, pavements and grass, and in the seats the roads running on to buildings and
+        // trees: laid out in core so nothing near is tall enough to block a sight line (StreetLookTest).
+        val streetMats = mapOf(
+            com.heartlinmachado.sightline.core.StreetPart.ROAD to asphalt,
+            com.heartlinmachado.sightline.core.StreetPart.LINE to paint,
+            com.heartlinmachado.sightline.core.StreetPart.KERB to mat(0.72f, 0.72f, 0.69f),
+            com.heartlinmachado.sightline.core.StreetPart.PAVEMENT to mat(0.58f, 0.58f, 0.56f),
+            com.heartlinmachado.sightline.core.StreetPart.GRASS to mat(0.33f, 0.50f, 0.27f),
+            com.heartlinmachado.sightline.core.StreetPart.BUILDING to mat(0.80f, 0.76f, 0.70f),
+            com.heartlinmachado.sightline.core.StreetPart.BUILDING_ALT to mat(0.66f, 0.60f, 0.56f),
+            com.heartlinmachado.sightline.core.StreetPart.TRUNK to mat(0.36f, 0.26f, 0.18f),
+            com.heartlinmachado.sightline.core.StreetPart.CANOPY to mat(0.20f, 0.40f, 0.20f),
+            com.heartlinmachado.sightline.core.StreetPart.SKY to mat(0.70f, 0.82f, 0.93f),
+        )
+        for (b in com.heartlinmachado.sightline.core.streetLook() + com.heartlinmachado.sightline.core.skyLook()) {
+            val e = box(
+                Vector3((b.x1 - b.x0).toFloat(), (b.y1 - b.y0).toFloat(), (b.z1 - b.z0).toFloat()),
+                streetMats.getValue(b.part),
             )
+            e.place(Vec3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2).toScene())
+            (if (b.far) farRoot else root).addChild(e)
         }
+        root.addChild(farRoot)
+        // A stop line and sign only on the driver's own approach, and only when the story had one.
+        // (Core frame: the driver comes from the south, so scene z is positive.) No other
+        // approach is drawn with a stop, because the story doesn't tell us about them.
+        val lineZ = FourWayStop.STOP_LINE_CENTRE.toFloat()
+        stopMarks.addChild(box(Vector3(h, 0.026f, FourWayStop.STOP_LINE_DEPTH.toFloat()), paint).also { it.place(Vector3(h / 2, 0.013f, lineZ)) })
+        val signX = h + 0.5f
+        val signZ = FourWayStop.STOP_LINE_BACK.toFloat() + 0.2f
+        stopMarks.addChild(box(Vector3(0.06f, 2.1f, 0.06f), kerb).also { it.place(Vector3(signX, 0.15f + 1.05f, signZ)) })
+        stopMarks.addChild(
+            ModelEntity(MeshResource.createCylinder(radius = 0.3f, height = 0.03f), mat(0.80f, 0.08f, 0.08f)).also {
+                // Face the sign towards the approaching driver (scene +z).
+                it.place(Vector3(signX, 2.1f, signZ + 0.05f), Quat(0.7071068f, 0f, 0f, 0.7071068f))
+            },
+        )
+        root.addChild(stopMarks)
     }
 
     private fun buildCar() {
-        val body = mat(0.16f, 0.36f, 0.72f)
         val trim = mat(0.08f, 0.08f, 0.10f)
         val c = cab
+        val mats = mapOf(
+            com.heartlinmachado.sightline.core.LookPart.BODY to mat(0.16f, 0.36f, 0.72f),
+            com.heartlinmachado.sightline.core.LookPart.INTERIOR to mat(0.17f, 0.17f, 0.19f),
+            com.heartlinmachado.sightline.core.LookPart.DASHBOARD to mat(0.26f, 0.26f, 0.28f),
+            com.heartlinmachado.sightline.core.LookPart.DOOR_TRIM to mat(0.42f, 0.42f, 0.44f),
+            com.heartlinmachado.sightline.core.LookPart.WHEEL_RIM to mat(0.05f, 0.05f, 0.06f),
+            com.heartlinmachado.sightline.core.LookPart.HEADLINER to mat(0.78f, 0.77f, 0.74f),
+            com.heartlinmachado.sightline.core.LookPart.TYRE to mat(0.06f, 0.06f, 0.06f),
+            com.heartlinmachado.sightline.core.LookPart.LIGHT to mat(0.95f, 0.93f, 0.80f),
+            com.heartlinmachado.sightline.core.LookPart.FRAME to trim,
+        )
+        // Body, cabin and bonnet: shaped in core so they hide nothing the maths doesn't (CarLookTest).
+        for (b in c.lookBoxes()) car.addChild(lookBox(b, mats.getValue(b.part)))
+        // Pillars: the exact flat strips the visibility maths uses, so what you see is what it counts.
+        car.addChild(flatPanel(c.leftPillarQuad(), trim))
+        car.addChild(flatPanel(c.rightPillarQuad(), trim))
+        // Rear pillars so the cabin reads as a car from outside. They sit behind the driver,
+        // further round than the answers look (the maths calls that "behind you").
         val hw = c.halfWidth.toFloat()
-        val len = c.length.toFloat()
         val belt = c.beltline.toFloat()
-        // Lower body: everything below the window line.
-        car.addChild(
-            box(Vector3(hw * 2, belt - 0.25f, len), body).also {
-                it.place(Vector3(0f, 0.25f + (belt - 0.25f) / 2, 0f))
-            },
-        )
-        // Pillars and roof, laid along the same lines the visibility maths uses.
-        fun s(v: Vec3) = v.toScene()
-        val lb = c.leftPillarBottom
-        val lt = c.leftPillarTop
-        val rb = Vec3(-lb.x, lb.y, lb.z)
-        val rt = Vec3(-lt.x, lt.y, lt.z)
-        val pw = c.pillarWidth.toFloat()
-        car.addChild(beam(s(lb), s(lt), pw, trim))
-        car.addChild(beam(s(rb), s(rt), pw, trim))
-        val roofFront = lt.z
         val roofBack = c.rearOfCabin
-        val roofLen = (roofFront - roofBack).toFloat()
-        car.addChild(
-            box(Vector3(hw * 2, 0.05f, roofLen), body).also {
-                it.place(Vector3(0f, c.roofHeight.toFloat(), -((roofFront + roofBack) / 2).toFloat()))
-            },
-        )
-        // Rear pillars so the cabin reads as a car from outside.
         for (x in listOf(-hw + 0.05f, hw - 0.05f)) {
             car.addChild(
                 beam(Vector3(x, belt, -roofBack.toFloat()), Vector3(x, c.roofHeight.toFloat(), -roofBack.toFloat()), 0.14f, trim),
             )
         }
-        // Wing mirror.
-        car.addChild(box(Vector3(0.2f, 0.16f, 0.06f), trim).also { it.place(Vector3(-0.95f, 1.06f, -0.82f)) })
+        // Wing mirrors, the same panels the maths uses.
+        car.addChild(flatPanel(c.leftMirror, trim, thickness = 0.06f))
+        car.addChild(flatPanel(c.rightMirror, trim, thickness = 0.06f))
+    }
+
+    /** A core [LookBox] (car frame) as a scene box. Flipping z flips handedness, so the third axis is rebuilt. */
+    private fun lookBox(b: com.heartlinmachado.sightline.core.LookBox, m: UnlitMaterial): Entity {
+        fun axis(v: Vec3) = Vector3(v.x.toFloat(), v.y.toFloat(), (-v.z).toFloat())
+        val xa = axis(b.ax)
+        val ya = axis(b.ay)
+        val za = Vector3(xa.y * ya.z - xa.z * ya.y, xa.z * ya.x - xa.x * ya.z, xa.x * ya.y - xa.y * ya.x)
+        val size = Vector3((b.half.x * 2).toFloat(), (b.half.y * 2).toFloat(), (b.half.z * 2).toFloat())
+        return box(size, m).also { it.place(b.centre.toScene(), quatFromBasis(xa, ya, za)) }
+    }
+
+    /** A thin box covering the flat four-cornered panel [q] (car frame), [thickness] deep. */
+    private fun flatPanel(q: Quad, m: UnlitMaterial, thickness: Float = 0.015f): Entity {
+        val p0 = q.p0.toScene(); val p1 = q.p1.toScene(); val p3 = q.p3.toScene(); val p2 = q.p2.toScene()
+        fun sub(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
+        fun len(v: Vector3) = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+        fun norm(v: Vector3) = len(v).let { Vector3(v.x / it, v.y / it, v.z / it) }
+        fun cross(a: Vector3, b: Vector3) = Vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+        val width = sub(p1, p0); val up = sub(p3, p0)
+        val xa = norm(width)
+        val za = norm(cross(xa, up))
+        val ya = cross(za, xa)
+        val centre = Vector3((p0.x + p1.x + p2.x + p3.x) / 4, (p0.y + p1.y + p2.y + p3.y) / 4, (p0.z + p1.z + p2.z + p3.z) / 4)
+        return box(Vector3(len(width), len(up), thickness), m).also { it.place(centre, quatFromBasis(xa, ya, za)) }
+    }
+
+
+    /** Draw the parked vehicles, hedges and walls that the maths uses to block both views. */
+    fun setStreetObjects(objects: List<StreetObject>) {
+        for (e in streetShown) streetRoot.removeChild(e)
+        streetShown.clear()
+        for (o in objects) {
+            val m = streetMats[o.type] ?: continue
+            val e = box(Vector3(o.sizeX.toFloat(), o.height.toFloat(), o.sizeZ.toFloat()), m).also {
+                it.place(Vec3(o.centre.x, o.height / 2, o.centre.z).toScene())
+            }
+            streetRoot.addChild(e)
+            streetShown += e
+        }
     }
 
     private fun applyKind() {
@@ -188,32 +283,49 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         for ((k, e) in ghostForms) e.enabled = k == kind
     }
 
-    private fun buildOther(other: Entity, otherKind: RoadUserKind, jacket: UnlitMaterial, dark: UnlitMaterial) {
-        if (otherKind == RoadUserKind.CYCLIST) {
-            for (z in listOf(-0.55f, 0.55f)) {
-                other.addChild(
-                    ModelEntity(MeshResource.createCylinder(radius = 0.34f, height = 0.05f), dark).also {
-                        it.place(Vector3(0f, 0.34f, z), Quat(0f, 0f, 0.7071068f, 0.7071068f))
-                    },
-                )
-            }
-            other.addChild(beam(Vector3(0f, 0.34f, 0.55f), Vector3(0f, 0.95f, 0.1f), 0.05f, dark))
-            other.addChild(beam(Vector3(0f, 0.34f, -0.55f), Vector3(0f, 0.95f, 0.1f), 0.05f, dark))
+    /** Colours for one road user figure; the red see-through copy passes the same material for all. */
+    private class FigureMats(
+        val jacket: UnlitMaterial,
+        val trousers: UnlitMaterial,
+        val skin: UnlitMaterial,
+        val helmet: UnlitMaterial,
+        val frame: UnlitMaterial,
+        val tyre: UnlitMaterial,
+    )
+
+    /** A capsule from [a] to [b] (figure frame), [radius] thick. */
+    private fun limb(a: Vector3, b: Vector3, radius: Float, m: UnlitMaterial): Entity {
+        val d = Vector3(b.x - a.x, b.y - a.y, b.z - a.z)
+        val len = sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
+        return ModelEntity(MeshResource.createCapsule(height = len + 2 * radius, radius = radius), m).also {
+            it.place(Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), quatFromUp(d))
         }
-        val hip = if (otherKind == RoadUserKind.CYCLIST) 1.0f else 0.9f
-        other.addChild(
-            ModelEntity(MeshResource.createCapsule(height = 0.75f, radius = 0.2f), jacket).also {
-                it.place(Vector3(0f, hip + 0.3f, 0f))
-            },
+    }
+
+    private fun ball(at: Vector3, radius: Float, m: UnlitMaterial): Entity =
+        ModelEntity(MeshResource.createSphere(radius = radius), m).also { it.place(at) }
+
+    /**
+     * The cyclist or walker: exactly the pieces in core's [RoadUserKind.figure], which the
+     * visibility maths also samples (FiguresTest checks every sample point sits on a piece).
+     */
+    private fun buildOther(other: Entity, otherKind: RoadUserKind, m: FigureMats) {
+        val paint = mapOf(
+            FigurePaint.JACKET to m.jacket, FigurePaint.TROUSERS to m.trousers, FigurePaint.SKIN to m.skin,
+            FigurePaint.HELMET to m.helmet, FigurePaint.FRAME to m.frame, FigurePaint.TYRE to m.tyre,
+            FigurePaint.RIM to m.helmet, FigurePaint.HAIR to m.trousers,
         )
-        other.addChild(
-            ModelEntity(MeshResource.createSphere(radius = 0.13f), jacket).also {
-                it.place(Vector3(0f, otherKind.eyeHeight.toFloat() + 0.05f, 0f))
-            },
-        )
-        if (otherKind == RoadUserKind.PEDESTRIAN) {
-            other.addChild(beam(Vector3(-0.1f, 0f, 0f), Vector3(-0.1f, 0.9f, 0f), 0.12f, dark))
-            other.addChild(beam(Vector3(0.1f, 0f, 0f), Vector3(0.1f, 0.9f, 0f), 0.12f, dark))
+        for (shape in otherKind.figure.shapes) {
+            val mat = paint.getValue(shape.paint)
+            other.addChild(
+                when (shape) {
+                    is FigureShape.Rod -> limb(shape.a.toScene(), shape.b.toScene(), shape.radius.toFloat(), mat)
+                    is FigureShape.Ball -> ball(shape.centre.toScene(), shape.radius.toFloat(), mat)
+                    is FigureShape.Wheel -> ModelEntity(
+                        MeshResource.createCylinder(radius = shape.radius.toFloat(), height = shape.thickness.toFloat()), mat,
+                    ).also { it.place(shape.centre.toScene(), Quat(0f, 0f, 0.7071068f, 0.7071068f)) }
+                },
+            )
         }
     }
 
@@ -221,29 +333,36 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
 
     /**
      * Move everyone to [f] and draw the line of sight from the driver's eye.
-     * In the driver's seat the line starts a little ahead of the eye so it doesn't fill the view,
-     * and a red outline shows where a hidden road user really is.
+     * In the driver's seat no line is drawn: seen from that eye, any piece of the line points
+     * straight at the other person, so it would cover them however short it was. A red outline
+     * shows where a hidden road user really is instead.
      */
-    fun show(f: Frame, eye: Vec3, driverSees: Double, inDriverSeat: Boolean = false, inOtherSeat: Boolean = false) {
+    fun show(f: Frame, eye: Vec3, driverSees: Double, inDriverSeat: Boolean = false, inOtherSeat: Boolean = false, highlight: Boolean = false) {
         placePose(car, f.car)
         placePose(other, f.other)
+        // In the cyclist's or walker's seat the camera is inside their head: their own body would
+        // fill the view, so it isn't drawn there.
+        // At the table only the middle 40 m is shown: anyone further out appears when they enter it.
+        val atTable = !showFar
+        fun onTable(p: Pose) = maxOf(kotlin.math.abs(p.position.x), kotlin.math.abs(p.position.z)) <= com.heartlinmachado.sightline.core.STREET_NEAR
+        car.enabled = !atTable || onTable(f.car)
+        other.enabled = !inOtherSeat && (!atTable || onTable(f.other))
+        val bothShown = !atTable || (onTable(f.car) && onTable(f.other))
+        halo.enabled = highlight
+        if (highlight) halo.place(f.other.toWorld(Vec3(0.0, 1.0, 0.0)).toScene())
         placePose(ghost, f.other)
         val targetCore = f.other.toWorld(Vec3(0.0, 1.1, 0.0))
         val target = if (inOtherSeat) {
             val d = eye - targetCore
             (targetCore + d * (1.2 / d.length)).toScene()
         } else targetCore.toScene()
-        val start = if (inDriverSeat) {
-            val d = targetCore - eye
-            eye + d * (1.2 / d.length)
-        } else eye
-        val from = start.toScene()
+        val from = eye.toScene()
         val red = driverSees < 0.25
         ghost.enabled = inDriverSeat && red
         val line = if (red) hiddenLine else sightLine
         (if (red) sightLine else hiddenLine).enabled = false
-        line.enabled = true
-        setBeam(line, from, target, if (inDriverSeat || inOtherSeat) 0.012f else 0.04f)
+        line.enabled = !inDriverSeat && bothShown
+        if (line.enabled) setBeam(line, from, target, if (inOtherSeat) 0.012f else 0.04f)
         sightIsRed = red
     }
 }

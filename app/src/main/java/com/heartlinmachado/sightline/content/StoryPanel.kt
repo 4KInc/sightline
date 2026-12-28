@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,12 +29,14 @@ import kotlinx.coroutines.launch
 /** Light, nearly opaque card so panel text stays readable over any room. */
 val PanelColor = Color(0xF2F3F4F6)
 
-/** Example stories for trying the app without typing on a headset keyboard. */
-val EXAMPLE_STORIES = listOf(
-    "Was pulling out from the stop sign going straight and a guy on a bike just appeared from the left, came out from behind my pillar, I braked hard.",
-    "On my bike going straight, a car coming toward me turned left right across me. The driver never looked.",
-    "I rolled through the stop going straight and a woman crossing from my left stepped right in front of me.",
-)
+/** A bundled example: its story, and the story reader's saved answer so it works offline. */
+data class Example(val label: String, val story: String, val form: Map<*, *>)
+
+/** Loads the bundled examples (assets/examples.json). */
+fun loadExamples(ctx: android.content.Context): List<Example> = runCatching {
+    val root = com.heartlinmachado.sightline.core.MiniJson.parse(ctx.assets.open("examples.json").bufferedReader().use { it.readText() }) as Map<*, *>
+    (root["examples"] as List<*>).map { e -> e as Map<*, *>; Example(e["label"] as String, e["story"] as String, e["form"] as Map<*, *>) }
+}.getOrDefault(emptyList())
 
 private sealed interface StoryStatus {
     data object Idle : StoryStatus
@@ -65,9 +66,9 @@ fun StoryPanel(
 ) {
     var answer by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<StoryStatus>(StoryStatus.Idle) }
-    var example by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val examples = remember { loadExamples(ctx) }
     var stopListening by remember { mutableStateOf(false) }
     val busy = status is StoryStatus.Sending || status is StoryStatus.Listening || status is StoryStatus.Hearing
 
@@ -87,7 +88,7 @@ fun StoryPanel(
                         (ctx as? android.app.Activity)?.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 8)
                         repeat(60) { if (!granted()) kotlinx.coroutines.delay(500) }
                     }
-                    if (!granted()) { status = StoryStatus.Failed("Sightline needs the microphone to hear your story. You can type it instead."); return@launch }
+                    if (!granted()) { status = StoryStatus.Failed("Both Seats needs the microphone to hear your story. You can type it instead."); return@launch }
                     stopListening = false
                     status = StoryStatus.Listening(0)
                     VoiceRecorder.record(shouldStop = { stopListening }) { status = StoryStatus.Listening(it) }
@@ -100,7 +101,7 @@ fun StoryPanel(
             status = StoryStatus.Hearing
             status = try {
                 val heard = RelayClient.transcribe(pcm, VoiceRecorder.RATE)
-                if (heard.isBlank()) StoryStatus.Failed("Sightline didn't catch any words. Try again a little closer, or type it.")
+                if (heard.isBlank()) StoryStatus.Failed("Both Seats didn't catch any words. Try again a little closer, or type it.")
                 else { onStory(listOf(story.trim(), heard).filter { it.isNotEmpty() }.joinToString(" ")); StoryStatus.Heard }
             } catch (e: RelayClient.RelayException) {
                 StoryStatus.Failed(e.message ?: "Something went wrong.")
@@ -111,9 +112,12 @@ fun StoryPanel(
     fun send(text: String = story, question: String? = null, reply: String? = null) {
         if (text.isBlank()) return
         status = StoryStatus.Sending
+        // An example sent exactly as written uses its saved answer, so it works without a connection.
+        val saved = examples.firstOrNull { it.story == text.trim() && question == null }
         scope.launch {
             status = try {
-                when (val r = RelayClient.read(text, question, reply).toResult()) {
+                val form = saved?.let { com.heartlinmachado.sightline.core.StoryForm.fromMap(it.form) } ?: RelayClient.read(text, question, reply)
+                when (val r = form.toResult()) {
                     is StoryResult.Ready -> { onScene(r); StoryStatus.Built }
                     is StoryResult.Ask -> { answer = ""; StoryStatus.Asking(r.question) }
                     is StoryResult.NotSupported -> StoryStatus.TurnedDown(r.reason)
@@ -154,12 +158,13 @@ fun StoryPanel(
             Button(onClick = { send() }, enabled = story.isNotBlank() && !busy) {
                 Text("Show me")
             }
-            Button(onClick = {
-                onStory(EXAMPLE_STORIES[example % EXAMPLE_STORIES.size])
-                example++
-                status = StoryStatus.Idle
-            }) { Text("Example") }
             if (onShowDetails != null) Button(onClick = onShowDetails) { Text("Scene details") }
+        }
+        if (examples.isNotEmpty()) {
+            Text("Or try an example:", fontSize = 15.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (e in examples) Button(onClick = { if (!busy) { onStory(e.story); send(e.story) } }, enabled = !busy) { Text(e.label, fontSize = 14.sp) }
+            }
         }
 
         // Fixed-height area so the panel doesn't need to grow when a question appears.
@@ -169,7 +174,7 @@ fun StoryPanel(
             StoryStatus.Sending -> Text("Reading your story…")
             is StoryStatus.Listening -> Text("Listening… ${s.seconds} s. Tap Stop when you're done.", fontSize = 20.sp)
             StoryStatus.Hearing -> Text("Writing down what you said…")
-            StoryStatus.Heard -> Text("Here's what Sightline heard. Fix anything that's wrong, then tap Show me.")
+            StoryStatus.Heard -> Text("Here's what Both Seats heard. Fix anything that's wrong, then tap Show me.")
             is StoryStatus.Asking -> {
                 Text(s.question, fontSize = 20.sp)
                 TextField(
@@ -180,14 +185,14 @@ fun StoryPanel(
                 )
                 Button(onClick = { send(question = s.question, reply = answer) }, enabled = answer.isNotBlank()) { Text("Answer") }
             }
-            is StoryStatus.TurnedDown -> Text("Sightline can't show this one yet. ${s.reason}")
+            is StoryStatus.TurnedDown -> Text("Both Seats can't show this one yet. ${s.reason}")
             is StoryStatus.Failed -> Text(s.message)
             StoryStatus.Built -> Text("Here's the scene.")
         }
         }
 
         Text(
-            "If you speak, the recording goes to Google's speech-to-text to write it down. The story goes to Anthropic's Claude to build the scene. Sightline saves neither.",
+            "If you speak, the recording goes to Google's speech-to-text to write it down. The story goes to Anthropic's Claude to build the scene. Both Seats saves neither.",
             fontSize = 14.sp,
         )
     }

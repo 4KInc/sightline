@@ -38,8 +38,11 @@ class VisibilityTest {
     }
 
     @Test fun leaningForwardBringsThemIntoView() {
+        // Leaning 15 cm forward cuts the time hidden behind the pillar from 5.15 s to 0.9 s.
+        val asTold = buildReplay(Scenario())!!.secondsHidden()
         val r = buildReplay(Scenario(driverLean = Vec3(0.0, 0.0, 0.15)))!!
-        assertEquals(0.0, r.secondsHidden(), 1e-9)
+        assertEquals(5.15, asTold, 1e-6)
+        assertEquals(0.9, r.secondsHidden(), 1e-6)
     }
 
     @Test fun aDifferentSpeedMovesThemOutFromBehindThePillar() {

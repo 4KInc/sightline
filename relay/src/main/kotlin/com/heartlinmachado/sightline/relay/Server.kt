@@ -106,8 +106,21 @@ class Limits(private val daily: Int, private val perMinute: Int, private val clo
     }
 }
 
+private val trustedHops = System.getenv("SIGHTLINE_TRUSTED_PROXY_HOPS")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+
 private fun callerOf(ex: HttpExchange): String =
-    ex.requestHeaders.getFirst("X-Forwarded-For")?.substringBefore(',')?.trim() ?: ex.remoteAddress.address.hostAddress
+    callerFrom(ex.requestHeaders.getFirst("X-Forwarded-For"), ex.remoteAddress.address.hostAddress, trustedHops)
+
+/**
+ * Who to count a request against. Google's front end appends the client address to
+ * X-Forwarded-For, so anything a client puts at the start of the header is ignored. Counting
+ * from the right: 1 for Cloud Run reached directly; 2 behind an external load balancer, which
+ * appends its own address after the client's. Falls back to the socket address.
+ */
+fun callerFrom(forwardedFor: String?, remote: String, trustedHops: Int = 1): String {
+    val parts = forwardedFor?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+    return parts.getOrNull(parts.size - trustedHops) ?: remote
+}
 
 private const val MAX_BODY = 8 * 1024
 private const val MAX_AUDIO_BODY = 3 * 1024 * 1024
