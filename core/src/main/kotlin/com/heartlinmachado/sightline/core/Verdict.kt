@@ -28,6 +28,30 @@ data class Verdict(
     val alsoHiddenBy: List<HiddenBy>,
 )
 
+/** For an in-view verdict, pause this many seconds before the meeting moment. */
+const val IN_VIEW_PAUSE_BEFORE = 2.0
+
+/**
+ * The pause for a hidden stretch from [runStart] lasting [runLen] frames: the latest hidden frame
+ * that still has about [MIN_HIDDEN_SECONDS] of hiding after it, so the person is close enough to
+ * matter and still hidden. A stretch shorter than that pauses at its first frame.
+ */
+fun lateHiddenMoment(runStart: Int, runLen: Int, dt: Double): Int {
+    val margin = kotlin.math.ceil(MIN_HIDDEN_SECONDS / dt - 1e-9).toInt()
+    return (runStart + runLen - 1 - margin).coerceAtLeast(runStart)
+}
+
+/**
+ * The pause for an in-view verdict: about [before] seconds before the meeting moment [meetT],
+ * if they're visible then; if not, the first frame after that when they are. Falls back to the
+ * first visible frame, or 0.
+ */
+fun inViewMoment(visible: List<Boolean>, dt: Double, meetT: Double, before: Double = IN_VIEW_PAUSE_BEFORE): Int {
+    val target = kotlin.math.round((meetT - before) / dt).toInt().coerceIn(0, visible.lastIndex)
+    val later = (target..visible.lastIndex).firstOrNull { visible[it] }
+    return later ?: visible.indexOfFirst { it }.coerceAtLeast(0)
+}
+
 fun Replay.verdict(): Verdict {
     val visible = { f: Frame -> f.driverSees >= Replay.HIDDEN_BELOW }
     val secondsInView = frames.count(visible) * dt
@@ -45,8 +69,8 @@ fun Replay.verdict(): Verdict {
     val allCauses = frames.mapNotNull { it.hiddenBy }.groupingBy { it }.eachCount()
 
     if (bestLen == 0 || longest < MIN_HIDDEN_SECONDS - 1e-9) {
-        val first = frames.indexOfFirst(visible).coerceAtLeast(0)
-        return Verdict(VerdictKind.IN_VIEW, null, null, longest, secondsInView, window, first, false, null,
+        val moment = inViewMoment(frames.map(visible), dt, frames.last().t + stopShortBy)
+        return Verdict(VerdictKind.IN_VIEW, null, null, longest, secondsInView, window, moment, false, null,
             allCauses.keys.toList())
     }
 
@@ -60,7 +84,7 @@ fun Replay.verdict(): Verdict {
             // Just before they come out from behind it.
             bestStart + bestLen - 1, false, null, others)
         is HiddenBy.Part -> {
-            val moment = bestStart + bestLen / 2
+            val moment = lateHiddenMoment(bestStart, bestLen, dt)
             val lean = leanToSee(scenario, frames[moment])
             Verdict(VerdictKind.HIDDEN_BY_CAR, main.kind, null, longest, secondsInView, window, moment,
                 lean != null && lean.cm > 0, lean, others)

@@ -111,8 +111,8 @@ class VerdictTest {
 
         val inView = buildReplay(Scenario(otherApproach = OtherApproach.FROM_RIGHT))!!
         val vi = inView.verdict()
-        // In view: the first frame they can be seen.
-        assertEquals(inView.frames.indexOfFirst { it.driverSees >= Replay.HIDDEN_BELOW }, vi.momentIndex)
+        // In view: a frame where they can be seen (MomentTest checks which).
+        assertTrue(inView.frames[vi.momentIndex].driverSees >= Replay.HIDDEN_BELOW)
         assertFalse(vi.offerLean)
 
         val behind = buildReplay(Scenario(otherApproach = OtherApproach.FROM_RIGHT, driverLookLimitDeg = 5.0))!!

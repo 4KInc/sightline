@@ -715,7 +715,7 @@ private fun ControlPanel(
         }
         // In the driver's seat the lean comes first: the lower part of this panel can sit behind the dashboard.
         if (mode == ViewMode.TABLE && verdict != null) VerdictBox(verdict, sweep, who)
-        if (mode == ViewMode.DRIVER) MomentBox(momentKind, verdict, who, atHiddenMoment, hasHiddenMoment, leanCm, revealedCm, liveSees >= Replay.HIDDEN_BELOW, hint, onHiddenMoment)
+        if (mode == ViewMode.DRIVER) MomentBox(momentKind, verdict, who, atHiddenMoment, hasHiddenMoment, leanCm, revealedCm, liveSees >= Replay.HIDDEN_BELOW, hint, replay?.let { it.frames.last().t + it.stopShortBy - t }, onHiddenMoment)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onPlay) { Text(if (playing) "Pause" else "Play") }
             Button(onClick = onRestart) { Text("Replay") }
@@ -763,6 +763,8 @@ private fun MomentBox(
     revealedCm: Int?,
     inViewNow: Boolean,
     hint: LeanHint?,
+    /** Seconds from now to the meeting moment. */
+    toMeet: Double?,
     onMoment: () -> Unit,
 ) {
     Column(
@@ -801,15 +803,15 @@ private fun MomentBox(
                 } else Text("${who.replaceFirstChar { it.uppercase() }} was behind you for a while.")
             VerdictKind.IN_VIEW ->
                 if (atMoment) {
-                    Text("Paused when $who first came into view. They're highlighted.", fontSize = 20.sp)
-                    Text("Nothing in this replay blocked your view of them from here on.")
+                    Text("Paused %.1f s before you would have met. You can see $who here; they're highlighted.".format(toMeet ?: 0.0), fontSize = 20.sp)
+                    Text("In this replay nothing hid them from you for longer than half a second.")
                 } else Text("In this replay nothing blocked your view of $who.")
         }
         if (hasMoment && !atMoment) {
             Button(onClick = onMoment) {
                 Text(
                     when (kind) {
-                        VerdictKind.IN_VIEW -> "Go to when they came into view"
+                        VerdictKind.IN_VIEW -> "Go to just before you met"
                         VerdictKind.BEHIND_YOU -> "Go to when they were behind you"
                         else -> "Go to when they were hidden"
                     },

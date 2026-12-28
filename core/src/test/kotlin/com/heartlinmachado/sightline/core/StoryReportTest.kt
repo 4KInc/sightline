@@ -75,6 +75,18 @@ class StoryReportTest {
             )
         }
         out.appendLine()
+        out.appendLine("PAUSE: the driver's-seat moment for each story, and the lean offered there")
+        out.appendLine("id   verdict          pause at  before meeting  lean offered")
+        for (s in stories) {
+            val e = s["expect"] as Map<*, *>
+            val ready = formFor(e)?.toResult() as? StoryResult.Ready ?: continue
+            val r = buildReplay(ready.scenario)!!
+            val v = r.verdict()
+            val at = r.frames[v.momentIndex].t
+            val lean = v.lean?.takeIf { v.offerLean }?.let { "${it.cm} cm ${it.direction.label}" } ?: "-"
+            out.appendLine("%-4s %-16s %6.2f s  %8.2f s      %s".format(s["id"], v.kind, at, r.frames.last().t + r.stopShortBy - at, lean))
+        }
+        out.appendLine()
         out.appendLine("BEFORE (Phase 0): constant speed, no stops, no street objects")
         out.appendLine("id   scene                                   car/other km/h  longest hidden  total hidden  hidden by")
         for (s in stories) {
