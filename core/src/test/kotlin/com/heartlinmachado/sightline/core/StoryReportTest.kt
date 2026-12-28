@@ -87,6 +87,15 @@ class StoryReportTest {
             out.appendLine("%-4s %-16s %6.2f s  %8.2f s      %s".format(s["id"], v.kind, at, r.frames.last().t + r.stopShortBy - at, lean))
         }
         out.appendLine()
+        out.appendLine("STOP GUESSED: stories whose stop was a guess, and the answer had the car stopped")
+        for (s in stories) {
+            val e = s["expect"] as Map<*, *>
+            val ready = formFor(e)?.toResult() as? StoryResult.Ready ?: continue
+            if (FormField.CAR_STOP !in ready.assumed) continue
+            val c = stopCheck(ready.scenario, true)
+            out.appendLine("%-4s %s".format(s["id"], c?.let { "differs: " + verdictLabel(it) + " (%.2f s)".format(it.longestHidden) } ?: "same answer"))
+        }
+        out.appendLine()
         out.appendLine("BEFORE (Phase 0): constant speed, no stops, no street objects")
         out.appendLine("id   scene                                   car/other km/h  longest hidden  total hidden  hidden by")
         for (s in stories) {

@@ -111,8 +111,13 @@ fun HomeStage() {
     val otherView: OtherView? = remember(told) { told?.otherView() }
     // How the verdict holds up across likely speeds when speeds were guessed; worked out off the UI thread.
     var sweep by remember { mutableStateOf<com.heartlinmachado.sightline.core.Sweep?>(null) }
+    // When whether the car stopped was guessed: the verdict had it stopped, if that's a different answer.
+    var ifStopped by remember { mutableStateOf<Verdict?>(null) }
     LaunchedEffect(scenario, assumed) {
         sweep = null
+        ifStopped = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.heartlinmachado.sightline.core.stopCheck(scenario, FormField.CAR_STOP in assumed)
+        }
         sweep = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             com.heartlinmachado.sightline.core.sweepVerdicts(
                 scenario,
@@ -546,6 +551,7 @@ fun HomeStage() {
                     liveCause = liveCause,
                     verdict = verdict,
                     sweep = sweep,
+                    ifStopped = ifStopped,
                     momentKind = momentVerdict?.kind,
                     otherView = otherView,
                     kind = scenario.other,
@@ -666,6 +672,7 @@ private fun ControlPanel(
     liveCause: HiddenBy?,
     verdict: Verdict?,
     sweep: com.heartlinmachado.sightline.core.Sweep?,
+    ifStopped: Verdict?,
     momentKind: VerdictKind?,
     otherView: OtherView?,
     kind: RoadUserKind,
@@ -720,7 +727,7 @@ private fun ControlPanel(
             }
         }
         // In the driver's seat the lean comes first: the lower part of this panel can sit behind the dashboard.
-        if (mode == ViewMode.TABLE && verdict != null) VerdictBox(verdict, sweep, who)
+        if (mode == ViewMode.TABLE && verdict != null) VerdictBox(verdict, sweep, ifStopped, who)
         if (mode == ViewMode.DRIVER) MomentBox(momentKind, verdict, who, atHiddenMoment, hasHiddenMoment, leanCm, revealedCm, liveSees >= Replay.HIDDEN_BELOW, hint, replay?.let { it.frames.last().t + it.stopShortBy - t }, onHiddenMoment)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onPlay) { Text(if (playing) "Pause" else "Play") }
@@ -829,13 +836,15 @@ private fun MomentBox(
 
 /** The headline: what the replay shows, worked out from the frames. Never who was at fault. */
 @Composable
-private fun VerdictBox(v: Verdict, sweep: com.heartlinmachado.sightline.core.Sweep?, who: String) {
+private fun VerdictBox(v: Verdict, sweep: com.heartlinmachado.sightline.core.Sweep?, ifStopped: Verdict?, who: String) {
     Column(
         modifier = Modifier.fillMaxWidth().background(LeanColor, RoundedCornerShape(18.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val lines = verdictLines(v, who)
         Text(lines.first(), fontSize = 18.sp)
+        // A guessed stop that would change the answer goes right under the headline, just as big.
+        if (ifStopped != null) Text(com.heartlinmachado.sightline.core.stopLine(ifStopped), fontSize = 18.sp)
         // If guessed speeds could change the answer, say so right under the headline, just as big.
         if (sweep != null) Text(sweepLine(v, sweep), fontSize = if (sweep.changes) 18.sp else 15.sp)
         for (line in lines.drop(1)) Text(line, fontSize = 15.sp)
