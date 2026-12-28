@@ -339,6 +339,9 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     fun show(f: Frame, eye: Vec3, driverSees: Double, inDriverSeat: Boolean = false, inOtherSeat: Boolean = false, highlight: Boolean = false) {
         placePose(car, f.car)
         placePose(other, f.other)
+        // In the cyclist's or walker's seat the camera is inside their head: their own body would
+        // fill the view, so it isn't drawn there.
+        other.enabled = !inOtherSeat
         halo.enabled = highlight
         if (highlight) halo.place(f.other.toWorld(Vec3(0.0, 1.0, 0.0)).toScene())
         placePose(ghost, f.other)
