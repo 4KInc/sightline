@@ -34,7 +34,7 @@ class VerdictTest {
         val v = buildReplay(Scenario())!!.verdict()
         assertEquals(VerdictKind.HIDDEN_BY_CAR, v.kind)
         assertEquals(BlockerKind.LEFT_PILLAR, v.part)
-        assertEquals(4.70, v.longestHidden, 1e-6)
+        assertEquals(5.15, v.longestHidden, 1e-6)
     }
 
     @Test fun nothingInTheWayIsInView() {
@@ -51,11 +51,18 @@ class VerdictTest {
         val r = buildReplay(Scenario(yourMovement = Movement.LEFT, yourSpeedKmh = 20.0, otherApproach = OtherApproach.ONCOMING))!!
         assertTrue(r.longestHiddenStretch() in 0.01..0.49)
         assertEquals(VerdictKind.IN_VIEW, r.verdict().kind)
-        // Exactly the minimum counts as hidden (p13: 0.50 s).
+        // p13's walker is lost for 0.45 s: just under the minimum, so in view.
         val p13 = buildReplay(Scenario(yourMovement = Movement.LEFT, yourSpeedKmh = 20.0, other = RoadUserKind.PEDESTRIAN,
             otherApproach = OtherApproach.ONCOMING, otherSpeedKmh = 5.0))!!
-        assertEquals(0.5, p13.longestHiddenStretch(), 1e-6)
-        assertTrue(p13.verdict().kind != VerdictKind.IN_VIEW)
+        assertEquals(0.45, p13.longestHiddenStretch(), 1e-6)
+        assertEquals(VerdictKind.IN_VIEW, p13.verdict().kind)
+        // Exactly the minimum counts as hidden: ten frames of 0.05 s behind the pillar.
+        val base = buildReplay(Scenario(otherApproach = OtherApproach.FROM_RIGHT))!!
+        val blink = base.copy(frames = base.frames.mapIndexed { i, f ->
+            if (i in 40 until 50) f.copy(driverSees = 0.0, hiddenBy = HiddenBy.Part(BlockerKind.LEFT_PILLAR)) else f
+        })
+        assertEquals(0.5, blink.longestHiddenStretch(), 1e-6)
+        assertTrue(blink.verdict().kind != VerdictKind.IN_VIEW)
     }
 
     @Test fun outsideTheLookRangeIsBehindYou() {

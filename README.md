@@ -16,7 +16,7 @@ Every story gets one of four answers, worked out from the replay:
 
 Each answer has its own moment in the driver's seat: a pause late in the stretch where the pillar hid them (about half a second before they'd have come out), with a lean only when a small one would help; a pause just before they come out from behind the van; a nudge to look over your shoulder; or, when nothing hid them, a pause about 2 seconds before you'd have met, with them highlighted. From their seat, the app says what they had a clear view of. It never says who was at fault, and anything the story didn't say is shown as a guess you can change. When speeds were guessed, the headline also says how many likely speed combinations give the same answer.
 
-**Try it without typing:** the first screen has three examples (a cyclist from the left, a cyclist behind a parked van, someone crossing on foot). Each lands a different answer. Their story-reader answers are saved in the app, so they work offline. The first example states both speeds (a car at about 25 mph, a bike at about 11 mph). Those speeds were chosen to show the effect: at them the cyclist stays behind the left pillar for 5.0 seconds. At other speeds the pillar can hide them for less time or not at all. Screenshots of each are in [`docs/screenshots/`](docs/screenshots/).
+**Try it without typing:** the first screen has three examples (a cyclist from the left, a cyclist behind a parked van, someone crossing on foot). Each lands a different answer. Their story-reader answers are saved in the app, so they work offline. The first example states both speeds (a car at about 25 mph, a bike at about 11 mph). Those speeds were chosen to show the effect: at them the cyclist stays behind the left pillar for 5.4 seconds. At other speeds the pillar can hide them for less time or not at all. Screenshots of each are in [`docs/screenshots/`](docs/screenshots/).
 
 - How the story reader scores on 27 hand-written stories: [`docs/EVAL.md`](docs/EVAL.md)
 - Building a release APK: [`docs/RELEASE.md`](docs/RELEASE.md)
@@ -49,22 +49,22 @@ Each answer has its own moment in the driver's seat: a pause late in the stretch
 - In the driver's seat only the control panel shows; the story and the details the app
   understood come back at the table. The street runs on to grass, trees, buildings and sky.
 - The panel shows how far you have moved your head from where you sat down. When leaning
-  brings them into view (a quarter of their body or more), it says "They appeared after you
-  leaned N cm." N is saved at the frame they first come into view, so leaning further doesn't
+  brings them into view (a quarter of the points on their body or more, including some of their
+  head, shoulders or body), it says "They appeared after you leaned N cm." N is saved at the frame they first come into view, so leaning further doesn't
   change it.
 - It also says how small a lean would have been enough at that moment, worked out from the
   same line-of-sight model: each direction (forward, toward the window, toward the middle,
-  back) is tried a centimetre at a time, up to 40 cm. In the first example it is 4 cm toward
-  the middle of the car. This is a figure from the model, not a measurement of a real car.
+  back) is tried a centimetre at a time, up to 40 cm, with the same rule: a quarter of the
+  points, including head, shoulders or body. In the first example it is 5 cm toward the middle
+  of the car. This is a figure from the model, not a measurement of a real car.
 - Checked in the emulator with real head moves: `pico-cli camera move` moves the head pose the
-  app reads, and `scripts/demo-lean.sh` makes the lean the app suggests. In the first example,
-  after 4 cm toward the middle the panel says "They appeared after you leaned 4 cm." and that a
-  quarter of the cyclist is visible.
-- Two limits showed up while checking that:
-  - The app counts 12 fixed points on a cyclist: three along the bike (back, middle, front) at
-    four heights. At the suggested 4 cm, the points it can see are at the front end, 0.85 to
-    1.7 m up, which is open air in front of the drawn rider. So the panel can say a quarter is
-    visible while no part of the drawn cyclist is on screen.
+  app reads, and `scripts/demo-lean.sh` makes the lean the app suggests.
+- What "visible" means: the app aims at fixed points on the drawn figure, 12 on a cyclist (front
+  and rear wheel, knee, pedal foot, hips, mid-torso, shoulders, both hands, both forearms,
+  helmet) and 8 on a walker (both shins, hips, mid-torso, shoulders, both hands, head). Under a
+  quarter of them in view counts as hidden. The figure's shape is defined once in `core/` and
+  the app draws exactly that, so every point is on something you can see (`FiguresTest`).
+- A limit that showed up while checking:
   - An emulator screenshot is one eye's view, about 3.2 cm left of the middle of the head that
     the app measures from. The script moves the head another 3.2 cm before the after shot.
 - Debug builds can also shift only the computed head position, without moving the camera
@@ -80,8 +80,8 @@ Each answer has its own moment in the driver's seat: a pause late in the stretch
     at the hidden moment, for the whole approach.
   - **Wait 1 s**: the car sets off one second later.
 - The comparison is "in view N s before you met": how long before the meeting moment they came
-  into view and stayed in view. In the first example: as told, 1.0 s; leaning 4 cm toward
-  the middle, 1.6 s; waiting 1 s, 3.8 s, with the car still about 11 m back when the cyclist
+  into view and stayed in view. In the first example: as told, 0.6 s; leaning 5 cm toward
+  the middle, 1.3 s; waiting 1 s, 3.4 s, with the car still about 11 m back when the cyclist
   reaches its path.
 - These come from the same estimated scene and line-of-sight model. They are not a prediction
   of what would really have happened. Checked by core tests and by tapping each option in the

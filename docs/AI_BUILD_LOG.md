@@ -278,3 +278,67 @@ Each was opened and checked: wherever the text says the person is visible, can y
 | polish-4-street-* (after halves) | as above for ex0-table, ex2-driver, ex1-cyclist | as above |
 
 The "before" halves and images of polish 1 to 4 are kept as they were, since they show the earlier code.
+
+## Third follow-up: the sample points sit on the drawn figure
+
+The maths used to aim at a grid: on a cyclist, three points along the bike at four heights; on a walker, four heights on its centre line. Some of those were empty air: in front of the rider, behind the rear wheel, between the walker's legs. So the panel could say a quarter of the cyclist was visible when none of the drawn cyclist was on screen. This was fixed as a bug, not tuned. The new points were committed before any story was rerun and haven't been adjusted since.
+
+- **Points:** the figures' shapes are defined once in `core/Figures.kt` and the app draws exactly those pieces. Cyclist, 12 points: front and rear wheel, knee, pedal foot, hips, mid-torso, shoulders, both hands, both forearms, helmet. Walker, 8 points: both shins, hips, mid-torso, shoulders, both hands, head. `FiguresTest` checks every point is inside a drawn piece.
+- **Lean hints and "They appeared":** these now need a quarter of the points AND at least one of helmet or head, shoulders, or mid-torso. Verdicts still use the 25% rule alone.
+
+### What changed when the stories were rerun
+
+All results accepted as they came out.
+
+| Story | Before | Now |
+|---|---|---|
+| **p13** left turn, walker oncoming | hidden by car: left pillar, 0.50 s | **in view** (lost for 0.45 s, under the 0.5 s minimum); sweep 5 of 9 same (hidden by car 4, in view 5) |
+| **n26** straight, walker from right + parked car | in view, 0.00 s | **hidden by street: parked car, 3.15 s**; sweep 9 of 9 same |
+| d01 (as told, constant speed) | left pillar 4.70 s | 5.15 s |
+| d02, d07, c09, d19, d20 | in view, 0.15 s; sweep 9 of 9 | in view, 0.25 s; sweep 7 of 9 (in view 7, hidden by car 2) |
+| d04 | parked van 1.20 s | 1.40 s; pause 4.80 s (was 4.75 s) |
+| d05 | in view, 0.15 s | in view, 0.00 s |
+| d06, c11, n21 | right pillar 0.65 s; sweep 7 of 9; lean 4 cm back | right pillar 0.80 s; sweep 9 of 9; pause 2.95 s (was 2.80 s); **lean 10 cm back** |
+| d08, c12 | left pillar 4.70 s; sweep 4 of 9 hidden; pause 4.15 s | left pillar 5.15 s; sweep 5 of 9 hidden; pause 4.60 s; lean still 3 cm toward the middle |
+| n24 | left pillar 4.95 s; pause 4.40 s | 5.15 s; pause 4.60 s; still no lean offered |
+| **n25** right turn, cyclist from left + hedge | hedge 1.40 s; sweep 6 of 9 (street 6, car 3); pause 4.25 s | hedge **1.65 s**; sweep 7 of 9 (street 7, car 2); pause 4.30 s; still no lean offered |
+| n27 | in view; sweep 9 of 9 | in view; sweep 8 of 9 (in view 8, hidden by car 1) |
+| p13 stop check | same answer if stopped | differs: if stopped, left pillar 1.15 s |
+| n24 stop check | if stopped, van 4.40 s | van 4.45 s |
+| n26 stop check | differs: parked car 2.05 s | same answer (it's now hidden as told) |
+
+Unchanged: d03, c10, p14, d17, d18, n22, n23 (verdicts and sweeps).
+
+The bundled examples: bike from the left, left pillar **5.35 s** (was 5.0 s), lean **5 cm** toward the middle (was 4 cm); "Change one thing", in view before meeting: as told 0.65 s, lean 1.3 s, wait 1 s 3.45 s, car 11.2 m back (were 1.0, 1.6, 3.8, 11). Bike behind a van: the van **1.4 s** (was 1.2 s). Walker: in view 5.65 of 5.65 s (unchanged).
+
+### Story table now
+
+| Story | Scene | Stop | Verdict | Longest hidden | Speed sweep |
+|---|---|---|---|---|---|
+| d01 | straight cyclist from left | stopped | in view | 0.00 s | 9 of 9 same |
+| d02 | left cyclist oncoming | no stop | in view | 0.25 s | 7 of 9 same (in view 7, hidden by car 2) |
+| d03 | right cyclist same direction | no stop | in view | 0.00 s | 7 of 9 same (in view 7, behind you 2) |
+| d04 | straight cyclist from right + parked van | no stop | street: parked van | 1.40 s | 9 of 9 same |
+| d05 | straight pedestrian from left | rolled | in view | 0.00 s | 8 of 9 same (in view 8, hidden by car 1) |
+| d06 | straight cyclist from right | stopped | car: right pillar | 0.80 s | 9 of 9 same |
+| d07 | left cyclist oncoming | no stop | in view | 0.25 s | 7 of 9 same (in view 7, hidden by car 2) |
+| d08 | straight cyclist from left | no stop | car: left pillar | 5.15 s | 5 of 9 same (hidden by car 5, in view 4) |
+| c09 | left cyclist oncoming | no stop | in view | 0.25 s | 7 of 9 same (in view 7, hidden by car 2) |
+| c10 | right cyclist same direction | no stop | in view | 0.00 s | 7 of 9 same (in view 7, behind you 2) |
+| c11 | straight cyclist from right | stopped | car: right pillar | 0.80 s | 9 of 9 same |
+| c12 | straight cyclist from left | no stop | car: left pillar | 5.15 s | 5 of 9 same (hidden by car 5, in view 4) |
+| p13 | left pedestrian oncoming | no stop | in view | 0.45 s | 5 of 9 same (hidden by car 4, in view 5) |
+| p14 | straight pedestrian from left | no stop | in view | 0.00 s | 9 of 9 same |
+| d17 | straight cyclist from right | no stop | in view | 0.00 s | speeds stated |
+| d18 | right cyclist from left | stopped | in view | 0.00 s | 9 of 9 same |
+| d19 | left cyclist oncoming | no stop | in view | 0.25 s | 7 of 9 same (in view 7, hidden by car 2) |
+| d20 | left cyclist oncoming | no stop | in view | 0.25 s | 7 of 9 same (in view 7, hidden by car 2) |
+| n21 | straight cyclist from right | stopped | car: right pillar | 0.80 s | 9 of 9 same |
+| n22 | straight cyclist from left | rolled | in view | 0.00 s | 9 of 9 same |
+| n23 | straight pedestrian from right | no stop | in view | 0.00 s | 9 of 9 same |
+| n24 | straight cyclist from left + parked van | no stop | car: left pillar | 5.15 s | 6 of 9 same (hidden by car 6, hidden by street 3) |
+| n25 | right cyclist from left + hedge or wall | no stop | street: hedge or wall | 1.65 s | 7 of 9 same (hidden by street 7, hidden by car 2) |
+| n26 | straight pedestrian from right + parked car | no stop | street: parked car | 3.15 s | 9 of 9 same |
+| n27 | left cyclist oncoming | stopped | in view | 0.00 s | 8 of 9 same (in view 8, hidden by car 1) |
+
+Tests: three tests that pinned exact numbers were updated to the new ones (pillar case 4.70 -> 5.15 s; leaning 15 cm forward now leaves 0.9 s hidden instead of none; p13 now 0.45 s and in view, and the "exactly 0.5 s counts as hidden" rule is now checked on a made-up ten-frame blink).
