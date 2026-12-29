@@ -28,7 +28,7 @@ sightline.signing.keyAlias=...
 sightline.signing.keyPassword=...
 ```
 
-If any of the four is missing, the release APK is built unsigned and Gradle prints a warning.
+If any of the four is missing, or the keystore file isn't there, the release build stops with an error naming the missing setting (never its value).
 
 ## Build
 

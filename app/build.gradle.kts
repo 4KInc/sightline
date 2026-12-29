@@ -11,6 +11,9 @@ import java.util.Properties
 val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
+/** The four release-signing settings from local.properties (values are never printed). */
+val releaseSigning: Map<String, String?> = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    .associateWith { localProps.getProperty("sightline.signing.$it") }
 
 plugins {
     alias(libs.plugins.android.application)
@@ -35,8 +38,7 @@ android {
         buildConfigField("String", "RELAY_TOKEN", "\"${localProps.getProperty("sightline.relayToken", "")}\"")
     }
 
-    val signing = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
-        .associateWith { localProps.getProperty("sightline.signing.$it") }
+    val signing = releaseSigning
     if (signing.values.all { !it.isNullOrBlank() }) {
         signingConfigs.create("release") {
             storeFile = file(signing.getValue("storeFile")!!)
@@ -83,9 +85,15 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
         releaseRelayProblem(localProps.getProperty("sightline.relayUrl"))?.let {
             throw GradleException("Release build stopped: $it Set it to the hosted relay's https address. See docs/RELEASE.md.")
         }
-        if (android.signingConfigs.findByName("release") == null) {
-            logger.warn("No sightline.signing.* settings in local.properties: the release APK will be unsigned. See docs/RELEASE.md.")
+        val missing = releaseSigning.filterValues { it.isNullOrBlank() }.keys
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Release build stopped: local.properties is missing " +
+                    missing.joinToString { "sightline.signing.$it" } + ", so the APK would be unsigned. See docs/RELEASE.md.",
+            )
         }
+        val store = file(releaseSigning.getValue("storeFile")!!)
+        if (!store.isFile) throw GradleException("Release build stopped: sightline.signing.storeFile doesn't point at a file. See docs/RELEASE.md.")
     }
 }
 
