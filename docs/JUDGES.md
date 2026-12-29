@@ -14,7 +14,7 @@ pico-cli app launch com.heartlinmachado.sightline
 
 `adb install path/to/both-seats.apk` works too. If an older copy signed with a different key is installed, uninstall it first: `pico-cli app uninstall com.heartlinmachado.sightline`.
 
-On first launch the system asks to let "Both Seats" access spatial data. Choose **Allow** so it can find a table to put the junction on. If it finds none, the junction floats in front of you and the panel says so.
+On first launch the system asks to let "Both Seats" access spatial data. With **Allow** it looks for a table to put the junction on. With **Don't allow**, or if it finds no table, the junction floats in front of you and the panel says so; everything else works the same.
 
 ## 2. Watch an example (about 30 seconds, works offline)
 
@@ -35,11 +35,25 @@ In the driver's seat of the first example, the panel suggests leaning about 5 cm
 pico-cli camera move --text "move right 5 centimeters"
 ```
 
-The panel changes to "They appeared after you leaned 5 cm." and shows how much of the cyclist you can now see.
+The panel changes to "They appeared after you leaned 5 cm." The app counts the cyclist as visible once a quarter of them, including their upper body, is in view, so it says 25% here.
 
-![After leaning 5 cm](screenshots/judges-lean.png)
+To see the whole cyclist come out from behind the pillar, keep leaning the same way, 19 cm in all:
 
-An emulator screenshot is one eye's view, about 3.2 cm left of the middle of the head that the app measures from. To see in the screenshot what the app counts, move another 3.2 cm: `pico-cli camera move --text "move right 3.2 centimeters"`. To see the whole cyclist clear of the pillar, keep going a centimetre at a time. Put the head back with `pico-cli camera reset`.
+```
+pico-cli camera move --text "move right 14 centimeters"
+```
+
+The panel now says "You can see 100% of the cyclist", and the whole bike and rider are clear of the pillar.
+
+![After leaning 19 cm in all](screenshots/judges-lean.png)
+
+Put the head back where it started with:
+
+```
+pico-cli camera reset
+```
+
+The cyclist is hidden again and the panel says "Lean again to look."
 
 ## 4. Tell your own story (about 30 seconds, needs internet)
 
@@ -53,4 +67,4 @@ Without a connection, an edited or new story shows: "Both Seats can't reach its 
 
 ## What was tested
 
-The signed release APK was tested on the PICO Emulator: all three examples with airplane mode on (table and driver's seat), a typed story online through the table, both seats and "Change one thing", an edited story offline (the error above), the lean with a real head move, and closing and reopening the app. It has not been tested on a physical headset.
+The signed release APK was tested on the PICO Emulator: all three examples with airplane mode on (table and driver's seat), a typed story online through the table, both seats and "Change one thing", an edited story offline (the error above), spatial data allowed and not allowed, the lean with the commands above, run exactly as written, and closing and reopening the app. It has not been tested on a physical headset.
