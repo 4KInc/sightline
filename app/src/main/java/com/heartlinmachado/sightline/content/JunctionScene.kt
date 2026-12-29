@@ -217,6 +217,8 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             com.heartlinmachado.sightline.core.LookPart.TYRE to mat(0.06f, 0.06f, 0.06f),
             com.heartlinmachado.sightline.core.LookPart.LIGHT to mat(0.95f, 0.93f, 0.80f),
             com.heartlinmachado.sightline.core.LookPart.FRAME to trim,
+            // Pale sky-grey, as a mirror reflecting the sky would look.
+            com.heartlinmachado.sightline.core.LookPart.MIRROR_GLASS to mat(0.72f, 0.80f, 0.86f),
         )
         // Body, cabin and bonnet: shaped in core so they hide nothing the maths doesn't (CarLookTest).
         for (b in c.lookBoxes()) car.addChild(lookBox(b, mats.getValue(b.part)))
@@ -233,9 +235,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
                 beam(Vector3(x, belt, -roofBack.toFloat()), Vector3(x, c.roofHeight.toFloat(), -roofBack.toFloat()), 0.14f, trim),
             )
         }
-        // Wing mirrors, the same panels the maths uses.
-        car.addChild(flatPanel(c.leftMirror, trim, thickness = 0.06f))
-        car.addChild(flatPanel(c.rightMirror, trim, thickness = 0.06f))
+        // Wing mirrors come from lookBoxes(): a glass face in a dark edge, inside the maths panel.
     }
 
     /** A core [LookBox] (car frame) as a scene box. Flipping z flips handedness, so the third axis is rebuilt. */

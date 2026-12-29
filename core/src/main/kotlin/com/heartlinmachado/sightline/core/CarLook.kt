@@ -5,7 +5,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** What a drawn piece of the car is, so the app can colour it. */
-enum class LookPart { BODY, INTERIOR, DASHBOARD, DOOR_TRIM, WHEEL_RIM, HEADLINER, TYRE, LIGHT, FRAME }
+enum class LookPart { BODY, INTERIOR, DASHBOARD, DOOR_TRIM, WHEEL_RIM, HEADLINER, TYRE, LIGHT, FRAME, MIRROR_GLASS }
 
 /**
  * A box in the car's frame: [centre], half sizes along its own axes [ax], [ay], [az] (unit, at
@@ -28,7 +28,8 @@ private const val HIGH_EYE_RISE = 0.05
 private const val MARGIN = 0.02
 
 /**
- * The drawn car around the pillars and mirrors (which are drawn from [CabGeometry.taggedBlockers]).
+ * The drawn car around the pillars (which are drawn from [CabGeometry.taggedBlockers]), and the
+ * wing mirrors drawn inside the outline the maths uses ([mirrorBoxes]).
  * Every piece here hides only what the visibility maths already hides: inside the cab everything
  * stays below the window line, the roof sits on the maths roof, and the bonnet slopes down under
  * the line from the driver's eye over the dashboard edge. `CarLookTest` checks this with rays.
@@ -105,5 +106,39 @@ fun CabGeometry.lookBoxes(): List<LookBox> {
         boxes += LookBox(LookPart.WHEEL_RIM, p, Vec3(0.015, 0.015, segLen / 2 + 0.01), ax = n cross tangent, ay = n, az = tangent)
     }
     boxes += LookBox(LookPart.WHEEL_RIM, c, Vec3(0.05, 0.03, 0.05), ax = u, ay = n, az = u cross n)
+    boxes += mirrorBoxes()
     return boxes
+}
+
+/** How far in from the maths outline the dark edge and the glass stop, and how deep each is, metres. */
+private const val MIRROR_EDGE_INSET = 0.008
+private const val MIRROR_EDGE_DEPTH = 0.005
+private const val MIRROR_GLASS_INSET = 0.018
+private const val MIRROR_GLASS_DEPTH = 0.002
+
+/**
+ * Each wing mirror as a lighter glass face inside a thin dark edge. The edge is a shallow housing
+ * just behind the maths panel and a little inside it; the glass sits on the panel's face toward the
+ * driver, further inside. Seen from the driver both stay within the panel the maths uses, so they
+ * hide nothing new (`CarLookTest`).
+ */
+fun CabGeometry.mirrorBoxes(): List<LookBox> = listOf(leftMirror, rightMirror).flatMap { q ->
+    val centre = (q.p0 + q.p1 + q.p2 + q.p3) * 0.25
+    val across = q.p1 - q.p0
+    val upEdge = q.p3 - q.p0
+    val ax = across * (1.0 / across.length)
+    val ayRaw = upEdge - ax * (upEdge dot ax)
+    val ay = ayRaw * (1.0 / ayRaw.length)
+    // Back is away from the driver; keep the axes right-handed.
+    var az = ax cross ay
+    var x = ax
+    if ((az dot (driverEye - centre)) > 0) { az = az * -1.0; x = ax * -1.0 }
+    val halfW = across.length / 2
+    val halfH = ayRaw.length / 2
+    listOf(
+        LookBox(LookPart.FRAME, centre + az * (MIRROR_EDGE_DEPTH / 2),
+            Vec3(halfW - MIRROR_EDGE_INSET, halfH - MIRROR_EDGE_INSET, MIRROR_EDGE_DEPTH / 2), ax = x, ay = ay, az = az),
+        LookBox(LookPart.MIRROR_GLASS, centre - az * (MIRROR_GLASS_DEPTH / 2),
+            Vec3(halfW - MIRROR_GLASS_INSET, halfH - MIRROR_GLASS_INSET, MIRROR_GLASS_DEPTH / 2), ax = x, ay = ay, az = az),
+    )
 }

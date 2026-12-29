@@ -86,4 +86,32 @@ class CarLookTest {
         }
         assertTrue("checked $checked rays\n" + bad.joinToString("\n"), bad.isEmpty())
     }
+
+    /**
+     * The mirrors are small, so the ray grid above could step past them. Check them directly: every
+     * point on every face of the mirror pieces, seen from each eye, is on a line the maths already
+     * blocks.
+     */
+    @Test fun mirrorPiecesStayInsideTheMathsOutline() {
+        val eyes = listOf(Vec3(0.0, 0.0, 0.0), Vec3(0.0, -0.05, 0.0), Vec3(0.0, 0.05, 0.0), Vec3(0.0, 0.0, 0.05), Vec3(0.05, 0.0, 0.0), Vec3(-0.05, 0.0, 0.0))
+            .map { cab.driverEye + it }
+        val pieces = cab.mirrorBoxes()
+        assertTrue("two pieces per mirror", pieces.size == 4)
+        val bad = mutableListOf<String>()
+        var checked = 0
+        for (box in pieces) for (fx in -10..10) for (fy in -10..10) for (fz in listOf(-1.0, 1.0)) {
+            // Points over the box's two big faces and, with fz swapped into x or y, its edges.
+            for (p in listOf(
+                Triple(fx / 10.0, fy / 10.0, fz), Triple(fz, fy / 10.0, fx / 10.0), Triple(fx / 10.0, fz, fy / 10.0),
+            )) {
+                val at = box.centre + box.ax * (p.first * box.half.x) + box.ay * (p.second * box.half.y) + box.az * (p.third * box.half.z)
+                for (eye in eyes) {
+                    checked++
+                    val far = eye + (at - eye) * (60.0 / (at - eye).length)
+                    if (!segmentBlocked(eye, far, blockers) && bad.size < 5) bad += "eye=$eye through ${box.part} at $at reaches the street"
+                }
+            }
+        }
+        assertTrue("checked $checked\n" + bad.joinToString("\n"), bad.isEmpty())
+    }
 }
