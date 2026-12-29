@@ -96,7 +96,10 @@ private class SceneRefs {
 
 @Composable
 fun HomeStage() {
-    var scenario by remember { mutableStateOf(Scenario()) }
+    val startCtx = androidx.compose.ui.platform.LocalContext.current
+    // Open on the first bundled example (its saved answer, so it works offline), the same scene its
+    // button builds, so the numbers match the README and the button.
+    var scenario by remember { mutableStateOf(firstExampleScenario(startCtx) ?: Scenario()) }
     var summary by remember { mutableStateOf<String?>(null) }
     var assumed by remember { mutableStateOf<Set<FormField>>(emptySet()) }
     var autoStory by remember { mutableStateOf<String?>(null) }
@@ -972,3 +975,9 @@ private fun ChangeBox(
 }
 
 private val ChangeColor = androidx.compose.ui.graphics.Color(0x2233AAFF)
+
+/** The scene the first bundled example builds, or null if the examples can't be read. */
+private fun firstExampleScenario(ctx: android.content.Context): Scenario? =
+    loadExamples(ctx).firstOrNull()?.let { e ->
+        (com.heartlinmachado.sightline.core.StoryForm.fromMap(e.form).toResult() as? com.heartlinmachado.sightline.core.StoryResult.Ready)?.scenario
+    }
