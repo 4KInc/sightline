@@ -1,121 +1,154 @@
 # Both Seats
 
-Describe a near miss at a junction, then sit in both seats and see who could see whom.
+Describe a near miss at a junction in your own words. Both Seats rebuilds it on your table in mixed reality, then puts you in the driver's seat and the cyclist's or walker's seat at life size, so you can see what each person could actually see.
 
-Work in progress for the Build with AI - PICO Space Program (PICO Spatial SDK 6.3.4, Kotlin). The code, package and repository still use the working name `sightline`.
+| In the driver's seat: the cyclist is hidden behind the left windscreen pillar (red outline) | After a 5 cm lean toward the middle of the car, they appear |
+|---|---|
+| ![Driver's seat, paused: the cyclist is shown only as a red outline behind the left windscreen pillar](docs/screenshots/lean-before.png) | ![The same moment after leaning 5 cm: the cyclist's helmet, arm and front wheel are visible past the pillar, and the panel says "They appeared after you leaned 5 cm."](docs/screenshots/lean-after.png) |
 
-## What it tells you
+**Try it:** [two minutes on the PICO Emulator](docs/JUDGES.md) · **APK:** to be attached to this repository's Releases page · **Video:** coming soon · **Built on:** PICO Spatial SDK 6.3.4 (Kotlin, Stage and Spatial UI, room scan planes, head pose), Claude (`claude-opus-5-5`) through a small relay on Google Cloud Run · Built for Build with AI - PICO Space Program
 
-You tell the story by typing or speaking. The story reader (Claude, through a small relay) fills in a fixed form: what the car did, who else was there, where they came from, whether the car stopped, and anything parked or growing on the corner. Plain Kotlin then builds the junction and works out, frame by frame, what each person could see. The AI never decides visibility.
+The code, package and repository use the working name `sightline`. The app is called Both Seats.
 
-Every story gets one of four answers, worked out from the replay:
-- **Hidden by the car:** names the part (left or right windscreen pillar, a wing mirror, the car body) and for how long.
-- **Hidden by something on the street:** a parked car, a parked van, or a hedge or wall. These block both views, so it also says the other person couldn't see you.
-- **Behind you:** outside what you can see by turning your head. The app doesn't model mirrors and says so.
-- **In view:** "In this replay, nothing blocked your view", with how long they were visible, and a note that the app can't know about glare, distraction or other traffic.
+**At a glance**
 
-Each answer has its own moment in the driver's seat: a pause late in the stretch where the pillar hid them (about half a second before they'd have come out), with a lean only when a small one would help; a pause just before they come out from behind the van; a nudge to look over your shoulder; or, when nothing hid them, a pause about 2 seconds before you'd have met, with them highlighted. From their seat, the app says what they had a clear view of. It never says who was at fault, and anything the story didn't say is shown as a guess you can change. When speeds were guessed, the headline also says how many likely speed combinations give the same answer.
+| Piece | What it does in Both Seats |
+|---|---|
+| PICO room scan (spatial data) | Finds a table or flat surface within 2.5 m and puts the junction on it, scaled to fit and turned so the driver's approach faces you |
+| PICO head pose | In the driver's seat your real head position is the driver's eyes, so leaning changes what you can see |
+| Stage and Spatial UI panels | The story panel, "What Both Seats understood" (every detail tappable), the replay controls, and a panel low over the dashboard in the driver's seat |
+| Claude, through the relay | Reads the story, typed or spoken, and fills in a fixed form: what the car did, who else was there, where they came from, speeds, whether the car stopped, anything parked on the corner. Asks at most one follow-up question |
+| Plain Kotlin (`core/`, no AI) | Builds the junction from the form and works out, frame by frame, what each person could see. The AI never decides visibility |
+| Google Cloud Speech-to-Text | Turns a spoken story into text, through the same relay, for you to check before it is used |
 
-**Try it without typing:** the first screen has three examples (a cyclist from the left, a cyclist behind a parked van, someone crossing on foot). Each lands a different answer. Their story-reader answers are saved in the app, so they work offline. The first example states both speeds (a car at about 25 mph, a bike at about 11 mph). Those speeds were chosen to show the effect: at them the cyclist stays behind the left pillar for 5.4 seconds. At other speeds the pillar can hide them for less time or not at all. Screenshots of each are in [`docs/screenshots/`](docs/screenshots/).
+From story to answer: you tell the story → Claude fills in the form → code builds the scene and checks every line of sight → one answer, with the moment that shows it → you sit in each seat, lean, or change one thing.
 
-- How the story reader scores on 27 hand-written stories: [`docs/EVAL.md`](docs/EVAL.md)
-- Building a release APK: [`docs/RELEASE.md`](docs/RELEASE.md)
-- How this was built with AI, step by step: [`docs/AI_BUILD_LOG.md`](docs/AI_BUILD_LOG.md)
-- Filming the lean on the emulator: `scripts/demo-lean.sh`
+**Proof you can check**
+- Open the app: the first example says *"The left windscreen pillar hid the cyclist from you for 5.4 s."* Tap **Driver's seat**: the replay pauses with the cyclist behind the pillar, and the dashboard panel says *"You can see 0% of the cyclist"*.
+- Lean 5 cm on the emulator (`pico-cli camera move --text "move right 5 centimeters"`): the panel changes to *"They appeared after you leaned 5 cm."* Lean on to 19 cm and the whole cyclist is clear of the pillar ([steps](docs/JUDGES.md#3-lean-around-the-pillar-about-30-seconds)).
+- The three examples land three different answers and work with no internet: the left pillar (5.4 s), a parked van that hid each of you from the other (1.4 s), and a walker who was in view the whole time (5.7 of 5.7 s).
+- `./gradlew :core:test :relay:test`: **127 tests, 0 failed** (core 117, relay 10). They include the line-of-sight model, the lean search, the story form, and a check from seven eye positions that the dashboard panel never covers the road or a person.
+- The story reader was scored on 27 hand-written stories whose expected answers were written before any model saw them: **25 of 27** fully right, **27 of 27** on the scene itself ([how it was scored](docs/EVAL.md)).
 
-## What works so far
+## The problem
 
-- `core/`: plain Kotlin, no headset needed. A crossroads (with a stop line only on the side where the story has one), one car and one cyclist or
-  pedestrian, the car's pillars and window line, and line-of-sight checks from the
-  driver's eye. Run `./gradlew :core:test`.
-- `app/`: a PICO Stage app. The junction model sits in front of you; buttons put you
-  in the driver's seat or the cyclist's seat at life size. When the cyclist is hidden,
-  a red outline shows where they are through the pillar. In the driver's seat your real
-  head position is used as the driver's eyes, so leaning changes what you can see.
+After a near miss, each person usually tells it from their own seat. The driver says the cyclist came out of nowhere. The cyclist says the driver never looked. Often both are telling the truth: a windscreen pillar, a parked van or a hedge can hide someone for seconds while they have a clear view of you. That is hard to explain in words and easy to show from inside each person's head. Both Seats is for the driver or rider who wants to understand what happened, and for anyone teaching road safety who wants to show it rather than describe it.
 
-## On your table
+## One near miss, start to finish
 
-- On launch the app asks for room-scan access (`com.picovr.permission.SPATIAL_DATA`), reads the planes from the system's room scan and puts the junction on a table or flat surface within 2.5 m, scaled to fit it and turned so the driver's approach faces you. With no surface in reach, or without the permission, it floats in front of you. "Find my table" searches again.
-- The table shows the middle 40 m of the junction, big enough to read the car and the people. Anyone who starts further out appears when they enter it.
-- Pinch and drag the junction to move it. On a real surface it slides along the surface; floating, it moves freely.
-- Checked in the PICO Emulator's bedroom scene (57 scanned planes): its tables are smaller than 45 cm and 4 to 5 m away, so the app correctly falls back to floating there. Placement was checked once with a test build that allowed the bed as a surface: the model landed on the bed. It has not been tried on a real headset or a real table.
-- The emulator's scan reports some tabletops as facing down, so both horizontal orientations are accepted; height is measured from the scanned floor.
-- Debug builds can widen the search: `adb shell settings put global sightline_reach 8`.
+The first example: *"I was driving straight through a crossroads at about 25 mph with no stop sign on my side when a cyclist doing about 11 mph came from my left, and I braked hard."*
 
-## Looking around the pillar
+1. **The scene is built on your table.** The junction appears on a scanned table (or floating in front of you) with the car, the cyclist and their paths. The panel says what Both Seats understood; any detail can be tapped and changed.
 
-- Stepping into the driver's seat fades the view to dark and back (under half a second) and
-  stops the replay at the moment that fits the answer (see "What it tells you" above). A
-  button jumps back there after you play or scrub.
-- In the driver's seat only the control panel shows; the story and the details the app
-  understood come back at the table. The street runs on to grass, trees, buildings and sky.
-  The control panel sits low over the dashboard, in front of the steering wheel and tilted
-  toward you, in the same place for every story. It's below the line of sight over the
-  dashboard, so it never covers the road or a person (`DashPanelTest` checks this from seven
-  eye positions, and that the steering wheel doesn't cover it).
-- In the cyclist's or walker's seat their own body isn't drawn, since the view is from inside
-  their head.
-- The panel shows how far you have moved your head from where you sat down. When leaning
-  brings them into view (a quarter of the points on their body or more, including some of their
-  head, shoulders or body), it says "They appeared after you leaned N cm." N is saved at the frame they first come into view, so leaning further doesn't
-  change it.
-- It also says how small a lean would have been enough at that moment, worked out from the
-  same line-of-sight model: each direction (forward, toward the window, toward the middle,
-  back) is tried a centimetre at a time, up to 40 cm, with the same rule: a quarter of the
-  points, including head, shoulders or body. In the first example it is 5 cm toward the middle
-  of the car. This is a figure from the model, not a measurement of a real car.
-- Checked in the emulator with real head moves: `pico-cli camera move` moves the head pose the
-  app reads, and `scripts/demo-lean.sh` makes the lean the app suggests. In the first example,
-  after 5 cm toward the middle the panel says "They appeared after you leaned 5 cm.", and the
-  cyclist's helmet, face, arm and front wheel are on screen past the pillar
-  ([`lean-after.png`](docs/screenshots/lean-after.png)). For filming, `FILM=1` keeps leaning
-  the same way 1 cm at a time until the whole cyclist is clear of the pillar; in the first
-  example that took 19 cm of head movement in all
-  ([`lean-film.png`](docs/screenshots/lean-film.png)). The app's suggestion and text don't
-  change: it still says 5 cm, the lean at which the cyclist first counts as visible.
-- What "visible" means: the app aims at fixed points on the drawn figure, 12 on a cyclist (front
-  and rear wheel, knee, pedal foot, hips, mid-torso, shoulders, both hands, both forearms,
-  helmet) and 8 on a walker (both shins, hips, mid-torso, shoulders, both hands, head). Under a
-  quarter of them in view counts as hidden. The figure's shape is defined once in `core/` and
-  the app draws exactly that, so every point is on something you can see (`FiguresTest`).
-- A limit that showed up while checking:
-  - An emulator screenshot is one eye's view, about 3.2 cm left of the middle of the head that
-    the app measures from. The script moves the head another 3.2 cm before the after shot.
-- Debug builds can also shift only the computed head position, without moving the camera
-  (`adb shell settings put global sightline_lean 0.07,0,0`). Real leaning on a headset has not
-  been tried yet.
-- The fade was checked with a slowed debug setting (`sightline_fade_ms`).
+   ![The junction on the table, with the story on the right and "What Both Seats understood" on the left](docs/screenshots/ex0-table.png)
 
-## Change one thing
+2. **One answer.** The code replays the approach frame by frame from the driver's eyes and finds that the left windscreen pillar hid the cyclist for 5.4 seconds.
+3. **Sit in the driver's seat.** The view fades to dark and back and pauses late in the stretch where the pillar hides them, about half a second before they would have come out. A red outline shows where they are, through the pillar.
 
-- In the table view, "Change one thing" replays the same near miss with one difference and
-  compares it with the story as told:
-  - **Lean N cm**: the driver leans by the smallest amount that showed the other road user
-    at the hidden moment, for the whole approach.
-  - **Wait 1 s**: the car sets off one second later.
-- The comparison is "in view N s before you met": how long before the meeting moment they came
-  into view and stayed in view. In the first example: as told, 0.6 s; leaning 5 cm toward
-  the middle, 1.3 s; waiting 1 s, 3.4 s, with the car still about 11 m back when the cyclist
-  reaches its path.
-- These come from the same estimated scene and line-of-sight model. They are not a prediction
-  of what would really have happened. Checked by core tests and by tapping each option in the
-  emulator.
+   ![Driver's seat: the windscreen, the left pillar, and the panel low over the dashboard](docs/screenshots/ex0-driver.png)
 
-## Honesty notes
+4. **Lean to look.** The panel suggests the smallest lean that would have shown them at that moment (5 cm toward the middle of the car), worked out from the same model. Lean, and it says when they appeared.
+5. **Sit in the cyclist's seat.** The view is from inside their head, so their own body isn't drawn. The panel says what they had a clear view of, and for how long.
 
-- The car's shape (pillar position and width, eye height) is an estimate for a generic
-  family car, not a measurement of any real model.
-- The replay is an illustration built from a description. It is not a record of what
-  happened or of who was at fault.
+6. **Change one thing.** Replay the same moment leaning 5 cm, or with the car setting off 1 second later, and compare how long before you met the cyclist came into view and stayed in view: 0.6 s as told, 1.3 s leaning, 3.4 s waiting (the car is then still about 11 m back when the cyclist reaches its path).
 
-## Story to scene
+It never says who was at fault.
 
-- `core/StoryForm.kt`: the fixed form the AI fills in from a story (who is telling it, what the car did, where the other party came from, speeds, which parts the story actually stated) and the code that turns it into a `Scenario`. Perspective changes (a cyclist saying "a car from my left") are done in code, not by the model. If the paths would never cross, or the direction is missing, the app asks one question instead of guessing. Guessed parts are marked so the app can show them as estimates.
-- `core/src/test/resources/stories.json`: 27 messy test stories with the expected scene, written before any model was run on them.
-- `relay/`: a tiny server that holds the API key, so it never ships in the headset app. `POST /story {"story": "..."}` returns the filled form. Stories are not stored or logged.
-  - Run: `./gradlew :relay:run` (needs Java 17+, e.g. `JAVA_HOME=/opt/homebrew/opt/openjdk@21`) after `ant auth login` or with `ANTHROPIC_API_KEY` set (optional `SIGHTLINE_RELAY_TOKEN`, `HOST`, `PORT`, default `127.0.0.1:8787`; the emulator reaches it at `10.0.2.2`).
-  - Hosted: `relay/deploy.sh PROJECT_ID` builds it and deploys it to Cloud Run (one instance at most). It reads the API key and the relay token from Secret Manager (`sightline-anthropic-key`, `sightline-relay-token`). Point a headset build at it with `sightline.relayUrl=https://…` and `sightline.relayToken=…` in `local.properties`.
-  - Limits: the token ships inside the app, so it only keeps out casual traffic. What bounds the cost is a cap of 300 stories a day and 6 a minute per caller (`SIGHTLINE_DAILY_CAP`, `SIGHTLINE_PER_MINUTE`). Over a cap, the relay answers 429 with a plain message.
-  - Eval: `./gradlew :relay:eval` runs the 27 stories (one follow-up allowed) and prints a score; results go to `local/eval/`.
-- Voice: tap **Speak**, tell the story, tap **Stop**. The app records up to 55 seconds of 16 kHz audio in memory and sends it to the relay's `POST /transcribe`, which passes it to Google Cloud Speech-to-Text (v1, synchronous) as the Cloud Run service's own account, so there's no second key. The words land in the text box to check and fix before **Show me**. Audio isn't saved or logged by the app or the relay. Checked on the emulator with a recorded clip fed in place of the microphone (`adb shell settings put global sightline_debug VOICE` reads `/data/local/tmp/story.pcm`, debug builds only); the live microphone path hasn't been tried on a headset yet.
-- Headset: the "What happened?" panel sends the story to the relay (address from `sightline.relayUrl` in `local.properties`, default `http://10.0.2.2:8787` for the emulator), shows the one follow-up question if needed, then rebuilds the replay. Guessed details are listed on the replay panel. Debug builds can send an example story with `adb shell settings put global sightline_debug STORY:0`.
+## What it does
+
+**Four kinds of answer.** Every story gets one of them, worked out from the replay:
+
+| Answer | What the app says | The moment it shows in the driver's seat |
+|---|---|---|
+| Hidden by the car | Names the part (left or right windscreen pillar, a wing mirror, the car body) and for how long | Paused late in the hidden stretch, with a lean suggested only when a small one would help |
+| Hidden by something on the street | A parked car, a parked van, or a hedge or wall. These block both views, so it also says the other person couldn't see you | Paused just before they come out from behind it |
+| Behind you | Outside what you can see by turning your head. The app doesn't model mirrors and says so | A nudge to look over your shoulder |
+| In view | "In this replay, nothing blocked your view", with how long they were visible, and a note that the app can't know about glare, distraction or other traffic | Paused about 2 seconds before you would have met, with them highlighted |
+
+| Parked van: the red outline shows the cyclist behind it | Walker: in view, highlighted | From the cyclist's seat (van example) |
+|---|---|---|
+| ![Driver's seat: a red outline over the van parked on the right, where the cyclist is](docs/screenshots/ex1-driver.png) | ![Driver's seat: the walker on the road ahead with a yellow highlight](docs/screenshots/ex2-driver.png) | ![Cyclist's seat: the car in plain view](docs/screenshots/ex1-cyclist.png) |
+
+**Guesses are marked.** Anything the story didn't say (a speed, whether you stopped) is shown as a guess you can change. When speeds were guessed, the app replays nine likely speed combinations and says how many give the same answer, for example *"Speeds were guessed, but the result is the same in all 9 likely speed combinations."*
+
+**Your story, typed or spoken.** Type into "What happened?", or tap **Speak**, tell it, and tap **Stop**. The words land in the text box to check and fix before **Show me**. If the story leaves out where the other person came from, or the paths would never cross, the app asks one question instead of guessing. A cyclist saying "a car from my left" works too: changes of perspective are done in code, not by the model.
+
+**On your table.** The app reads the planes from the system's room scan and puts the junction on a table or flat surface within 2.5 m. The table shows the middle 40 m of the junction. Pinch and drag to move it; on a real surface it slides along the surface. With no surface in reach, or without the permission, it floats in front of you and says so. **Find my table** searches again.
+
+**Looking around the pillar.** In the driver's seat only the control panel shows, low over the dashboard and tilted toward you, in the same place for every story. The panel shows how far you have moved your head from where you sat down, and when they came into view: *"They appeared after you leaned N cm."* It also says how small a lean would have been enough: each direction (forward, toward the window, toward the middle, back) is tried a centimetre at a time, up to 40 cm, with the same rule for "visible".
+
+**What "visible" means.** The app aims at fixed points on the drawn figure: 12 on a cyclist (front and rear wheel, knee, pedal foot, hips, mid-torso, shoulders, both hands, both forearms, helmet) and 8 on a walker (both shins, hips, mid-torso, shoulders, both hands, head). Under a quarter of them in view counts as hidden, and a person only counts as visible when some of their head, shoulders or body is in view. The figure's shape is defined once in `core/` and the app draws exactly that, so every point is on something you can see (`FiguresTest`).
+
+**Sound.** A soft sound when you change seats and when the person comes into view, with a mute button. Both sounds were made from scratch for this project ([credits](docs/CREDITS.md)).
+
+## What is real, and what is not
+
+- **Real:** the story reader, the relay (hosted on Cloud Run), voice input, the table placement from the room scan, the line-of-sight model, the lean, both seats and "Change one thing" all run in the app. The signed release APK was tested on the official PICO Emulator, including all three examples with airplane mode on, a typed story online, spatial data allowed and refused, and the lean.
+- **Estimated:** the car's shape (pillar position and width, eye height) is an estimate for a generic family car, not a measurement of any real model. The suggested lean is a figure from that model, not a measurement of a real car.
+- **An illustration, not a record:** the replay is built from a description. It is not a record of what happened or of who was at fault. "Change one thing" shows the same estimated scene with one difference; it is not a prediction of what would really have happened.
+- **Not yet tried on a physical headset:** real leaning, the live microphone (voice was checked with a recorded clip fed in place of the microphone) and placement on a real table. In the emulator's bedroom scene the tables are smaller than 45 cm and 4 to 5 m away, so the app correctly floats the junction there; a test build that allowed the bed as a surface put the model on the bed.
+- **AI's role is limited.** Claude fills in the form. It never decides who could see whom, the answer, the timings or the lean. Same form, same answer, every time.
+
+## Try it (judges)
+
+[docs/JUDGES.md](docs/JUDGES.md) gets it running on the official PICO Emulator in two minutes: install, watch an example offline, lean around the pillar with `pico-cli`, and tell your own story.
+
+```
+pico-cli emulator start
+pico-cli app install path/to/both-seats.apk
+pico-cli app launch com.heartlinmachado.sightline
+```
+
+![The app on launch in the PICO Emulator](docs/screenshots/judges-open.png)
+
+## How it is built
+
+```
+ headset app (app/, PICO Spatial SDK)                       relay (relay/, Cloud Run)
+ ┌───────────────────────────────────────────┐   story    ┌──────────────────────────────┐
+ │ StoryPanel: type or Speak                 │ ─────────> │ POST /story  → Claude        │
+ │ RelayClient                               │ <───────── │   fills in the fixed form    │
+ │                                           │    form    │ POST /transcribe → Speech-   │
+ │ core/ (plain Kotlin, no AI, no headset)   │            │   to-Text (audio not kept)   │
+ │   StoryForm → Scenario → Replay           │            │ caps: 300 a day, 6 a minute  │
+ │   line of sight from the driver's eye     │            └──────────────────────────────┘
+ │   Verdict, LeanReveal, DashPanel, Figures │
+ │                                           │
+ │ JunctionScene: the model on the table     │
+ │ TablePlacement: room scan planes          │
+ │ head pose → driver's eyes                 │
+ └───────────────────────────────────────────┘
+```
+
+- **`core/`**: plain Kotlin, no headset needed. The fixed form the AI fills in (`StoryForm.kt`) and the code that turns it into a `Scenario`; the crossroads (with a stop line only on the side where the story has one), the car, the cyclist or pedestrian and their paths (`Paths.kt`, `Replay.kt`); the car's pillars, mirrors and window line (`Vehicle.kt`, `CarLook.kt`); parked cars, vans and hedges (`Street.kt`); line-of-sight checks from the driver's eye (`Geometry.kt`); the four answers (`Verdict.kt`); the smallest lean (`LeanReveal.kt`); the figures and their sample points (`Figures.kt`); where the dashboard panel may go (`DashPanel.kt`).
+- **`app/`**: the PICO app. `HomeStage.kt` (panels and seats), `JunctionScene.kt` (the model), `TablePlacement.kt` (room scan), `StoryPanel.kt`, `SceneEditor.kt` (tap a detail to change it), `RelayClient.kt`, `VoiceRecorder.kt`, `Sounds.kt`.
+- **`relay/`**: a small server that holds the API key, so it never ships in the headset app. `POST /story {"story": "..."}` returns the filled form; `POST /transcribe` takes up to 55 seconds of 16 kHz audio and returns text, using Google Cloud Speech-to-Text as the Cloud Run service's own account (no second key). Stories and audio are not stored or logged.
+- **Three examples** are saved in the app with their story-reader answers, so they work offline. The first states both speeds (a car at about 25 mph, a bike at about 11 mph). Those speeds were chosen to show the effect: at them the cyclist stays behind the left pillar for 5.4 seconds; at other speeds the pillar can hide them for less time or not at all.
+
+## Run, test, deploy
+
+Needs Java 17 or later (for example `JAVA_HOME=/opt/homebrew/opt/openjdk@21`) and the PICO Spatial SDK tools.
+
+| Task | Command |
+|---|---|
+| All tests (127) | `./gradlew :core:test :relay:test` |
+| Run the relay locally | `./gradlew :relay:run` after `ant auth login`, or with `ANTHROPIC_API_KEY` set. Defaults to `127.0.0.1:8787`; the emulator reaches it at `10.0.2.2`. Optional: `SIGHTLINE_RELAY_TOKEN`, `HOST`, `PORT` |
+| Score the story reader | `./gradlew :relay:eval` runs the 27 stories (one follow-up allowed); results go to `local/eval/` |
+| Deploy the relay | `relay/deploy.sh PROJECT_ID` builds it and deploys it to Cloud Run (one instance at most), reading the API key and relay token from Secret Manager (`sightline-anthropic-key`, `sightline-relay-token`) |
+| Build a release APK | See [docs/RELEASE.md](docs/RELEASE.md). The build stops if signing isn't set up, or if `sightline.relayUrl` is missing, local or not https |
+| Film the lean | `scripts/demo-lean.sh` makes the lean the app suggests; `FILM=1` keeps leaning until the whole cyclist is clear |
+
+Point a build at a relay with `sightline.relayUrl` and `sightline.relayToken` in `local.properties` (never committed). The token ships inside the app, so it only keeps out casual traffic; what bounds the cost is the relay's cap of 300 stories a day and 6 a minute per caller (`SIGHTLINE_DAILY_CAP`, `SIGHTLINE_PER_MINUTE`). Over a cap, the relay answers 429 with a plain message.
+
+Debug builds only: `adb shell settings put global sightline_debug STORY:0` sends an example story, `sightline_debug VOICE` reads a recorded clip from `/data/local/tmp/story.pcm` in place of the microphone, `sightline_lean 0.07,0,0` shifts only the computed head position, `sightline_reach 8` widens the table search, and `sightline_fade_ms` slows the seat fade.
+
+## How it was built with AI
+
+Built with Claude Code: it wrote the Kotlin, ran the emulator and checked its own screenshots, while I decided what to build and what it wasn't allowed to change (the visibility rules, the pillar size, the eye position and the speeds). Every step, with the test counts and the story table at each stage, is in [docs/AI_BUILD_LOG.md](docs/AI_BUILD_LOG.md).
+
+## Privacy and credits
+
+- Stories and audio go to the relay only when you tap **Show me** or **Speak**. The relay passes them to Claude or Speech-to-Text and does not store or log them. The examples never leave the headset.
+- Room scan data stays on the headset; the app reads plane positions only to place the model.
+- Sounds and research sources: [docs/CREDITS.md](docs/CREDITS.md). No 3D models were downloaded: everything is built in code from simple shapes.
+- No licence has been chosen yet.
