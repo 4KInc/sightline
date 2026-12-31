@@ -468,6 +468,16 @@ fun HomeStage() {
                 val highlight = mode == ViewMode.DRIVER && !playing && momentVerdict?.kind == VerdictKind.IN_VIEW && i == hiddenIdx
                 val look = if (closeup && mode == ViewMode.TABLE) applyCloseup(scene, f) { headInAnchor() }
                 else applyView(scene, r.scenario, f, mode, seat, spot, highlight) { headInAnchor() }
+                // Distance for the replay sounds, from the eye of whoever's seat this is (life size in
+                // the seats, so core metres are scene metres). The table is silent, so it's skipped.
+                if (mode != ViewMode.TABLE) {
+                    val ear = if (mode == ViewMode.DRIVER) f.driverEye
+                    else f.other.toWorld(Vec3(0.0, r.scenario.other.eyeHeight, 0.0))
+                    replayAudio?.setDistances(
+                        (ear - f.other.position).length.toFloat(),
+                        (ear - f.car.position).length.toFloat(),
+                    )
+                }
                 liveSees = look.seen
                 liveCause = look.hiddenBy
                 liveRecognises = look.recognisable
