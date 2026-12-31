@@ -432,6 +432,27 @@ fun HomeStage() {
     LaunchedEffect(replayAudio, mode, playing, soundOn, scenario.other) {
         replayAudio?.apply(replaySoundLevels(listenerFor(mode), playing, !soundOn), scenario.other)
     }
+    // Taking the headset off or pressing Home pauses the activity: pause the replay so the loops stop,
+    // and start the frame clock again on resume so the time away is not counted.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val restartFrameClock = remember { booleanArrayOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    playing = false
+                    android.util.Log.i("SightlineLife", "paused, replay paused at t=${"%.2f".format(t)}")
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    restartFrameClock[0] = true
+                    android.util.Log.i("SightlineLife", "resumed at t=${"%.2f".format(t)} playing=$playing")
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(scenario.streetObjects, sceneReady) { refs.scene?.setStreetObjects(scenario.streetObjects) }
     LaunchedEffect(scenario.carStop, sceneReady) {
         refs.scene?.driverStop = com.heartlinmachado.sightline.core.FourWayStop.driverHasStopLine(scenario.carStop)
@@ -445,6 +466,7 @@ fun HomeStage() {
         var last = 0L
         while (isActive) {
             withFrameNanos { now ->
+                if (restartFrameClock[0]) { restartFrameClock[0] = false; last = 0L }
                 val dt = if (last == 0L) 0.0 else (now - last) / 1e9
                 if (com.heartlinmachado.sightline.BuildConfig.DEBUG && last != 0L && !switching) {
                     frameGaps.getOrPut(mode) { com.heartlinmachado.sightline.core.FrameGaps() }.addNanos(now - last)

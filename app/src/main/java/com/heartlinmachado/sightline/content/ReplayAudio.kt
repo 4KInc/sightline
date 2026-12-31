@@ -128,10 +128,11 @@ class ReplayAudio(context: Context, scene: JunctionScene) {
     /** Stop every loop and free the sounds. */
     fun release() {
         for (s in sources.values) {
-            s.player?.let { it.stop(); it.close() }
+            // This can run after the scene is torn down, so a failure here must not throw.
+            s.player?.let { p -> runCatching { p.stop() }; runCatching { p.close() } }
             s.player = null
-            s.entity.stopAllAudio()
-            s.resource?.close()
+            runCatching { s.entity.stopAllAudio() }
+            runCatching { s.resource?.close() }
         }
     }
 }
