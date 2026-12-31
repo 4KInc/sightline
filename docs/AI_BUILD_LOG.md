@@ -371,3 +371,24 @@ No arm joining the mirrors to the door: the maths mirror's bottom edge is 3 cm a
 Retaken: [`ex0-driver`](screenshots/ex0-driver.png). The left mirror is the pale glass rectangle with a dark edge, left of the pillar, below and left of the cyclist.
 
 Tests now: core 117 (one new test keeps the mirror pieces inside the outline the maths uses), relay 10: 127, all passing.
+
+## 2026-12-30: real sound and a two-hand twist
+
+Added:
+- **Real positional sound** in the seat views. Three looping sounds made from scratch by `scripts/make_sounds.py` (CC0, in `docs/CREDITS.md`): a freewheel tick for the cyclist, footsteps for the walker, an engine hum for the car. They are attached to the car and the figures with PICO object audio (`ReplayAudio.kt`). In the driver's seat you hear the other road user at half level (the car's cabin dulls it) and no engine; in their seat you hear the car's engine. It is silent at the table, when paused, after the replay ends, and when muted. Changing the story from cyclist to walker moves the sound to the walker.
+- **Levels come from a pure function in `core/`** (`replaySoundLevels`), from the seat, play state and mute only. It never reads visibility, so the pillar does not muffle anything: sound travels around a pillar, and a driver can hear a cyclist they can't see. That is the point of the feature, and it changes none of the visibility rules, the maths, the figures, the speeds or the verdicts.
+- **Loudness falls as 1/distance from your eye** (full within 4 m, floor 10%). The SDK's own distance fall-off was tried first and made the cyclist almost inaudible in the driver's seat (about 0.0003 to 0.001 RMS), so the app uses the SDK only to pan and applies 1/r itself (commit e3b25fc).
+- **Two-hand twist** in the table view: two hands down on the model turn it (`TableSpot.turnedBy`). A one-hand drag still moves it. It is ignored in the seat views. It uses the SDK's two-hand rotate gesture rather than the transform gesture, because the transform gesture also reacts to one hand and could take events from the drag.
+- A debug-build-only `sightline_ctl` command (seat, play, pause, sound on and off) so the sound checks could change state while the app ran.
+
+Emulator audio probe (rough evidence only; the probe's own docs say it doesn't prove spatialisation), first example, 3 s capture about 1 s after each action:
+- Driver's seat, playing: not silent, left 0.00141 and right 0.00041 RMS, the left ear about 10.6 dB louder, which fits a cyclist coming from the left.
+- Driver's seat, paused: silent, and the log shows the loop stopped 95 ms after Pause. After the replay ends: silent.
+- Cyclist's seat, playing: not silent (0.00932 and 0.00914, left and right about equal, 0.17 dB); muted: silent.
+- Table: silent, and no loop started.
+- Table, driver, other, driver, then play: left about 10.6 dB louder again (0.3 dB from the plain driver's-seat run), and the log shows one start per stop, so loops never stack. Mute then unmute mid-replay resumed the sound without restarting the replay.
+- Walker example in the driver's seat: not silent, and the log shows footsteps starting, not the freewheel.
+
+Not checked: the twist itself. The emulator has no way to drive two hands, so it is covered by 5 app unit tests (`TableSpotTest`) and by the drag and seat checks: a one-hand drag still moved the model, and a drag in the driver's seat did nothing to the table. How fast the model turns and which way need a headset. Real 3D placement of the sound is also untried on a headset.
+
+Tests now: core 122, relay 10: 132, all passing (plus 5 app unit tests, run with `./gradlew :app:testDebugUnitTest`).
