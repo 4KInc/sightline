@@ -23,7 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heartlinmachado.sightline.core.FormField
 import com.heartlinmachado.sightline.core.Frame
+import com.heartlinmachado.sightline.core.Listener
 import com.heartlinmachado.sightline.core.RoadUserKind
+import com.heartlinmachado.sightline.core.replaySoundLevels
 import com.heartlinmachado.sightline.core.Replay
 import com.heartlinmachado.sightline.core.Scenario
 import com.heartlinmachado.sightline.core.Vec3
@@ -93,6 +95,12 @@ private class SceneRefs {
     var story: Entity? = null
 }
 
+
+private fun listenerFor(mode: ViewMode): Listener = when (mode) {
+    ViewMode.TABLE -> Listener.TABLE
+    ViewMode.DRIVER -> Listener.DRIVER
+    ViewMode.OTHER -> Listener.OTHER
+}
 
 @Composable
 fun HomeStage() {
@@ -212,7 +220,9 @@ fun HomeStage() {
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val sounds = remember { Sounds(ctx) }
-    DisposableEffect(sounds) { onDispose { sounds.release() } }
+    // The looping replay sounds on the car and the figures, made once the scene exists.
+    var replayAudio by remember { mutableStateOf<ReplayAudio?>(null) }
+    DisposableEffect(sounds) { onDispose { sounds.release(); replayAudio?.release() } }
     var soundOn by remember { mutableStateOf(sounds.on) }
     // The chime plays once, when a lean first shows them.
     LaunchedEffect(revealedCm) { if (revealedCm != null) sounds.reveal() }
@@ -384,7 +394,41 @@ fun HomeStage() {
         }
     }
 
+    // Debug only, for the sound checks: press the seat, Play, Pause or Sound buttons while running.
+    // adb shell settings put global sightline_ctl 7:DRIVER (the number just has to change each time;
+    // commands TABLE, DRIVER, OTHER, PLAY, PAUSE, SOUND_ON, SOUND_OFF).
+    LaunchedEffect(Unit) {
+        if (!com.heartlinmachado.sightline.BuildConfig.DEBUG) return@LaunchedEffect
+        var lastCtl = android.provider.Settings.Global.getString(context.contentResolver, "sightline_ctl")
+        while (isActive) {
+            kotlinx.coroutines.delay(200)
+            val v = android.provider.Settings.Global.getString(context.contentResolver, "sightline_ctl")
+            if (v == null || v == lastCtl) continue
+            lastCtl = v
+            val cmd = v.substringAfter(':')
+            when (cmd) {
+                "PLAY" -> {
+                    replayNow?.let { r -> if (t >= r.frames.last().t) t = 0.0 }
+                    playing = true; reveal.reset(); revealedCm = null
+                }
+                "PAUSE" -> playing = false
+                "SOUND_ON", "SOUND_OFF" -> { soundOn = cmd == "SOUND_ON"; sounds.on = soundOn }
+                else -> ViewMode.values().firstOrNull { it.name == cmd }?.let { enter(it) }
+            }
+            android.util.Log.i("SightlineAudio", "ctl $cmd")
+        }
+    }
+
     LaunchedEffect(scenario.other) { refs.scene?.kind = scenario.other }
+    LaunchedEffect(sceneReady) {
+        val scene = refs.scene
+        if (sceneReady && scene != null && replayAudio == null) replayAudio = ReplayAudio(ctx, scene)
+    }
+    // Only when the seat, play state, mute or road user changes, never per frame, and never from
+    // what is visible.
+    LaunchedEffect(replayAudio, mode, playing, soundOn, scenario.other) {
+        replayAudio?.apply(replaySoundLevels(listenerFor(mode), playing, !soundOn), scenario.other)
+    }
     LaunchedEffect(scenario.streetObjects, sceneReady) { refs.scene?.setStreetObjects(scenario.streetObjects) }
     LaunchedEffect(scenario.carStop, sceneReady) {
         refs.scene?.driverStop = com.heartlinmachado.sightline.core.FourWayStop.driverHasStopLine(scenario.carStop)

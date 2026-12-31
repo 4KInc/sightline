@@ -72,6 +72,12 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     private val otherForms = mutableMapOf<RoadUserKind, Entity>()
     private val ghostForms = mutableMapOf<RoadUserKind, Entity>()
 
+    /** The car, for sounds placed on it. */
+    val carEntity: Entity get() = car
+
+    /** The figure drawn for [kind] (only the current kind's is enabled), for sounds placed on it. */
+    fun otherFigure(kind: RoadUserKind): Entity = otherForms.getValue(kind)
+
     /** Invisible slab over the junction that hands and rays can grab to move the model. */
     val grabPad = Entity().apply {
         components.set(
