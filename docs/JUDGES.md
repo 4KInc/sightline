@@ -25,7 +25,7 @@ The app opens on the first example: a cyclist from your left at a crossroads, wi
 - **Play** runs the replay at the table.
 - **Driver's seat** puts you behind the wheel, paused where the pillar hides them. The panel over the dashboard says "You can see 0% of the cyclist".
 - **Cyclist's seat** shows what they could see of you.
-- Turn the sound on and listen in the driver's seat while it plays: the cyclist's freewheel tick is heard on the left, faint at first and louder as they close in, even though the pillar hides them. Sound doesn't depend on what you can see. (The emulator's audio can only be checked roughly.)
+- Make sure sound is on and listen in the driver's seat while it plays: the cyclist's freewheel tick is heard on the left, faint at first and louder as they close in, while the pillar hides them. Sound doesn't depend on what you can see. (The emulator's audio can only be checked roughly.)
 - On a headset, put both hands down on the model at the table and twist to turn it. The emulator can't do two hands.
 - The other two examples, **Bike behind a van** and **Walker from the left**, are on the "What happened?" panel (tap **Back to my story** if the details panel is showing). All three use saved answers and work with no internet.
 
