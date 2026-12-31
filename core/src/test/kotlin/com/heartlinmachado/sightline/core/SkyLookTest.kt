@@ -29,14 +29,20 @@ class SkyLookTest {
         for (p in pieces) assertTrue("$p", p.far)
     }
 
-    @Test fun skyRisesFarEnoughToFillTheWindows() {
-        // Seen from the junction, every wall reaches at least 40 degrees up, even at its far corners.
-        val walls = pieces.filter { it.part == StreetPart.SKY }
-        assertTrue(walls.size >= 4)
-        for (w in walls) {
-            val near = max(if (w.x0 <= 0 && w.x1 >= 0) 0.0 else min(abs(w.x0), abs(w.x1)), if (w.z0 <= 0 && w.z1 >= 0) 0.0 else min(abs(w.z0), abs(w.z1)))
-            val corner = near * kotlin.math.sqrt(2.0)
-            assertTrue("$w", w.y1 >= kotlin.math.tan(Math.toRadians(40.0)) * corner)
-        }
+    @Test fun noSkyWallsAnyMore() {
+        // The sky is a textured dome drawn by the app now; core only lays out the grass ring.
+        assertTrue(pieces.all { it.part == StreetPart.GRASS })
+    }
+
+    @Test fun skyDomeIsFarBeyondEverySightLine() {
+        // Everything the maths looks at is within STREET_TALL_CLEAR; the dome stands well beyond it.
+        assertTrue(SKY_DOME_RADIUS > STREET_TALL_CLEAR)
+        assertTrue(SKY_DOME_RADIUS > STREET_FAR)
+    }
+
+    @Test fun grassReachesPastTheDomeSoNoGapShowsAtTheHorizon() {
+        // The grass square runs out to SKY_AT on every side, so it covers the ground inside the dome.
+        assertTrue(SKY_DOME_RADIUS < SKY_AT)
+        for (p in pieces) assertTrue("$p", maxOf(abs(p.x0), abs(p.x1), abs(p.z0), abs(p.z1)) >= SKY_AT - 1e-9)
     }
 }

@@ -18,6 +18,7 @@ import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.resource.BlendingMode
+import com.pico.spatial.core.ecs.resource.Material
 import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
 import com.pico.spatial.core.ecs.resource.ShapeResource
@@ -27,8 +28,12 @@ import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.sqrt
 
+/** Unlit: for the marks (sight line, outline, glow), the pillars and the lamps, which must not change with the light. */
 private fun mat(r: Float, g: Float, b: Float, a: Float = 1f) =
     UnlitMaterial.create().apply { setBaseColor(Color4(r, g, b, a)) }
+
+/** Lit by the sun and the sky. */
+private fun pbr(r: Float, g: Float, b: Float, roughness: Float = 0.85f, metallic: Float = 0f) = Lighting.lit(r, g, b, roughness, metallic)
 
 private fun Entity.place(pos: Vector3, rot: Quat = Quat.identity(), scale: Vector3 = Vector3(1f)) {
     components[TransformComponent::class.java]?.apply {
@@ -38,10 +43,10 @@ private fun Entity.place(pos: Vector3, rot: Quat = Quat.identity(), scale: Vecto
     }
 }
 
-private fun box(size: Vector3, color: UnlitMaterial) = ModelEntity(MeshResource.createBox(size = size), color)
+private fun box(size: Vector3, color: Material) = ModelEntity(MeshResource.createBox(size = size), color)
 
 /** A thin box from [a] to [b] (scene frame of the parent). */
-private fun beam(a: Vector3, b: Vector3, thickness: Float, color: UnlitMaterial): Entity =
+private fun beam(a: Vector3, b: Vector3, thickness: Float, color: Material): Entity =
     box(Vector3(thickness, 1f, thickness), color).also { setBeam(it, a, b, thickness) }
 
 private fun setBeam(e: Entity, a: Vector3, b: Vector3, thickness: Float) {
@@ -72,6 +77,30 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     private val otherForms = mutableMapOf<RoadUserKind, Entity>()
     private val ghostForms = mutableMapOf<RoadUserKind, Entity>()
 
+    /** Lit models: they switch to the sky light once it has loaded. */
+    private val litModels = mutableListOf<Entity>()
+    private var skyLight: Entity? = null
+
+    /** Give [this] its shadow setting; lit models also get the sky light. */
+    private fun <E : Entity> E.shade(cast: Boolean, receive: Boolean = true, lit: Boolean = true): E {
+        Lighting.shadow(this, cast, receive)
+        if (lit) {
+            litModels += this
+            skyLight?.let { Lighting.useSkyLight(this, it) }
+        }
+        return this
+    }
+
+    /** Add the sky dome (seats only) and switch every lit model to the sky light. Called once both have loaded. */
+    fun applySky(dome: Entity?, light: Entity?) {
+        dome?.let { farRoot.addChild(it) }
+        if (light != null) {
+            root.addChild(light)
+            skyLight = light
+            for (e in litModels) Lighting.useSkyLight(e, light)
+        }
+    }
+
     /** The car, for sounds placed on it. */
     val carEntity: Entity get() = car
 
@@ -99,9 +128,9 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         set(v) { if (v != field) { field = v; farRoot.enabled = v } }
     private val streetRoot = Entity()
     private val streetMats = mapOf(
-        StreetObjectType.PARKED_CAR to mat(0.55f, 0.58f, 0.62f),
-        StreetObjectType.PARKED_VAN to mat(0.88f, 0.88f, 0.84f),
-        StreetObjectType.HEDGE_OR_WALL to mat(0.22f, 0.45f, 0.20f),
+        StreetObjectType.PARKED_CAR to pbr(0.55f, 0.58f, 0.62f, 0.4f, 0.3f),
+        StreetObjectType.PARKED_VAN to pbr(0.88f, 0.88f, 0.84f, 0.45f, 0.2f),
+        StreetObjectType.HEDGE_OR_WALL to pbr(0.22f, 0.45f, 0.20f, 1f),
     )
     private val streetShown = mutableListOf<Entity>()
 
@@ -113,7 +142,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             setOpacity(0.28f)
             setDepthWrite(false)
         },
-    )
+    ).also { Lighting.shadow(it, cast = false, receive = false) }
 
     /** Show the stop line and sign on the driver's approach. */
     var driverStop: Boolean = true
@@ -127,12 +156,13 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         buildRoad()
         buildCar()
         val figure = FigureMats(
-            jacket = mat(1.0f, 0.62f, 0.05f),
-            trousers = mat(0.16f, 0.18f, 0.24f),
-            skin = mat(0.86f, 0.68f, 0.55f),
-            helmet = mat(0.93f, 0.93f, 0.95f),
-            frame = mat(0.80f, 0.12f, 0.16f),
-            tyre = mat(0.07f, 0.07f, 0.08f),
+            jacket = pbr(1.0f, 0.62f, 0.05f, 0.7f),
+            trousers = pbr(0.16f, 0.18f, 0.24f, 0.9f),
+            skin = pbr(0.86f, 0.68f, 0.55f, 0.6f),
+            helmet = pbr(0.93f, 0.93f, 0.95f, 0.3f),
+            frame = pbr(0.80f, 0.12f, 0.16f, 0.35f, 0.4f),
+            tyre = pbr(0.07f, 0.07f, 0.08f, 0.95f),
+            lit = true,
         )
         val see = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4(1f, 0.15f, 0.15f, 1f))
@@ -142,12 +172,12 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         }
         for (k in RoadUserKind.entries) {
             otherForms[k] = Entity().also { buildOther(it, k, figure); other.addChild(it) }
-            ghostForms[k] = Entity().also { buildOther(it, k, FigureMats(see, see, see, see, see, see)); ghost.addChild(it) }
+            ghostForms[k] = Entity().also { buildOther(it, k, FigureMats(see, see, see, see, see, see, lit = false)); ghost.addChild(it) }
         }
         applyKind()
         ghost.enabled = false
-        sightLine = beam(Vector3(0f), Vector3(0f, 1f, 0f), 0.04f, seen)
-        hiddenLine = beam(Vector3(0f), Vector3(0f, 1f, 0f), 0.04f, hidden)
+        sightLine = beam(Vector3(0f), Vector3(0f, 1f, 0f), 0.04f, seen).shade(cast = false, receive = false, lit = false)
+        hiddenLine = beam(Vector3(0f), Vector3(0f, 1f, 0f), 0.04f, hidden).shade(cast = false, receive = false, lit = false)
         hiddenLine.enabled = false
         root.addChild(streetRoot)
         halo.enabled = false
@@ -158,37 +188,43 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         root.addChild(sightLine)
         root.addChild(hiddenLine)
         root.addChild(grabPad)
+        Lighting.addSun(root)
     }
 
     private fun buildRoad() {
-        val asphalt = mat(0.22f, 0.23f, 0.25f)
-        val paint = mat(0.92f, 0.92f, 0.88f)
-        val kerb = mat(0.55f, 0.55f, 0.52f)
+        val asphalt = pbr(0.22f, 0.23f, 0.25f, 0.92f)
+        val paint = pbr(0.92f, 0.92f, 0.88f, 0.7f)
+        val kerb = pbr(0.55f, 0.55f, 0.52f, 0.85f)
         val arm = com.heartlinmachado.sightline.core.STREET_NEAR.toFloat()
         val w = (FourWayStop.HALF_ROAD * 2).toFloat()
         // Two crossing roads, slightly above the floor of the scene.
-        root.addChild(box(Vector3(w, 0.02f, arm * 2), asphalt).also { it.place(Vector3(0f, 0.01f, 0f)) })
-        root.addChild(box(Vector3(arm * 2, 0.02f, w), asphalt).also { it.place(Vector3(0f, 0.011f, 0f)) })
+        root.addChild(box(Vector3(w, 0.02f, arm * 2), asphalt).shade(cast = false).also { it.place(Vector3(0f, 0.01f, 0f)) })
+        root.addChild(box(Vector3(arm * 2, 0.02f, w), asphalt).shade(cast = false).also { it.place(Vector3(0f, 0.011f, 0f)) })
         val h = FourWayStop.HALF_ROAD.toFloat()
         // Lines, kerbs, pavements and grass, and in the seats the roads running on to buildings and
         // trees: laid out in core so nothing near is tall enough to block a sight line (StreetLookTest).
         val streetMats = mapOf(
             com.heartlinmachado.sightline.core.StreetPart.ROAD to asphalt,
             com.heartlinmachado.sightline.core.StreetPart.LINE to paint,
-            com.heartlinmachado.sightline.core.StreetPart.KERB to mat(0.72f, 0.72f, 0.69f),
-            com.heartlinmachado.sightline.core.StreetPart.PAVEMENT to mat(0.58f, 0.58f, 0.56f),
-            com.heartlinmachado.sightline.core.StreetPart.GRASS to mat(0.33f, 0.50f, 0.27f),
-            com.heartlinmachado.sightline.core.StreetPart.BUILDING to mat(0.80f, 0.76f, 0.70f),
-            com.heartlinmachado.sightline.core.StreetPart.BUILDING_ALT to mat(0.66f, 0.60f, 0.56f),
-            com.heartlinmachado.sightline.core.StreetPart.TRUNK to mat(0.36f, 0.26f, 0.18f),
-            com.heartlinmachado.sightline.core.StreetPart.CANOPY to mat(0.20f, 0.40f, 0.20f),
-            com.heartlinmachado.sightline.core.StreetPart.SKY to mat(0.70f, 0.82f, 0.93f),
+            com.heartlinmachado.sightline.core.StreetPart.KERB to pbr(0.72f, 0.72f, 0.69f, 0.85f),
+            com.heartlinmachado.sightline.core.StreetPart.PAVEMENT to pbr(0.58f, 0.58f, 0.56f, 0.9f),
+            com.heartlinmachado.sightline.core.StreetPart.GRASS to pbr(0.33f, 0.50f, 0.27f, 1f),
+            com.heartlinmachado.sightline.core.StreetPart.BUILDING to pbr(0.80f, 0.76f, 0.70f, 0.85f),
+            com.heartlinmachado.sightline.core.StreetPart.BUILDING_ALT to pbr(0.66f, 0.60f, 0.56f, 0.85f),
+            com.heartlinmachado.sightline.core.StreetPart.TRUNK to pbr(0.36f, 0.26f, 0.18f, 0.95f),
+            com.heartlinmachado.sightline.core.StreetPart.CANOPY to pbr(0.20f, 0.40f, 0.20f, 0.9f),
+        )
+        // Only what stands up near the junction casts a shadow; the ground receives them. The far
+        // buildings and trees cast none, so the sun's shadow map only has to cover the junction and stays sharp.
+        val standing = setOf(
+            com.heartlinmachado.sightline.core.StreetPart.BUILDING, com.heartlinmachado.sightline.core.StreetPart.BUILDING_ALT,
+            com.heartlinmachado.sightline.core.StreetPart.TRUNK, com.heartlinmachado.sightline.core.StreetPart.CANOPY,
         )
         for (b in com.heartlinmachado.sightline.core.streetLook() + com.heartlinmachado.sightline.core.skyLook()) {
             val e = box(
                 Vector3((b.x1 - b.x0).toFloat(), (b.y1 - b.y0).toFloat(), (b.z1 - b.z0).toFloat()),
                 streetMats.getValue(b.part),
-            )
+            ).shade(cast = b.part in standing && !b.far)
             e.place(Vec3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2).toScene())
             (if (b.far) farRoot else root).addChild(e)
         }
@@ -197,12 +233,12 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         // (Core frame: the driver comes from the south, so scene z is positive.) No other
         // approach is drawn with a stop, because the story doesn't tell us about them.
         val lineZ = FourWayStop.STOP_LINE_CENTRE.toFloat()
-        stopMarks.addChild(box(Vector3(h, 0.026f, FourWayStop.STOP_LINE_DEPTH.toFloat()), paint).also { it.place(Vector3(h / 2, 0.013f, lineZ)) })
+        stopMarks.addChild(box(Vector3(h, 0.026f, FourWayStop.STOP_LINE_DEPTH.toFloat()), paint).shade(cast = false).also { it.place(Vector3(h / 2, 0.013f, lineZ)) })
         val signX = h + 0.5f
         val signZ = FourWayStop.STOP_LINE_BACK.toFloat() + 0.2f
-        stopMarks.addChild(box(Vector3(0.06f, 2.1f, 0.06f), kerb).also { it.place(Vector3(signX, 0.15f + 1.05f, signZ)) })
+        stopMarks.addChild(box(Vector3(0.06f, 2.1f, 0.06f), kerb).shade(cast = true).also { it.place(Vector3(signX, 0.15f + 1.05f, signZ)) })
         stopMarks.addChild(
-            ModelEntity(MeshResource.createCylinder(radius = 0.3f, height = 0.03f), mat(0.80f, 0.08f, 0.08f)).also {
+            ModelEntity(MeshResource.createCylinder(radius = 0.3f, height = 0.03f), pbr(0.80f, 0.08f, 0.08f, 0.5f)).shade(cast = true).also {
                 // Face the sign towards the approaching driver (scene +z).
                 it.place(Vector3(signX, 2.1f, signZ + 0.05f), Quat(0.7071068f, 0f, 0f, 0.7071068f))
             },
@@ -211,26 +247,32 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     }
 
     private fun buildCar() {
-        val trim = mat(0.08f, 0.08f, 0.10f)
+        val trim = pbr(0.08f, 0.08f, 0.10f, 0.5f)
+        // The front pillars stay unlit and dark: they are the strips the maths counts, and their edge
+        // must stay sharp and dark whatever the sun does.
+        val pillar = mat(0.08f, 0.08f, 0.10f)
         val c = cab
         val mats = mapOf(
-            com.heartlinmachado.sightline.core.LookPart.BODY to mat(0.16f, 0.36f, 0.72f),
-            com.heartlinmachado.sightline.core.LookPart.INTERIOR to mat(0.17f, 0.17f, 0.19f),
-            com.heartlinmachado.sightline.core.LookPart.DASHBOARD to mat(0.26f, 0.26f, 0.28f),
-            com.heartlinmachado.sightline.core.LookPart.DOOR_TRIM to mat(0.42f, 0.42f, 0.44f),
-            com.heartlinmachado.sightline.core.LookPart.WHEEL_RIM to mat(0.05f, 0.05f, 0.06f),
-            com.heartlinmachado.sightline.core.LookPart.HEADLINER to mat(0.78f, 0.77f, 0.74f),
-            com.heartlinmachado.sightline.core.LookPart.TYRE to mat(0.06f, 0.06f, 0.06f),
+            com.heartlinmachado.sightline.core.LookPart.BODY to pbr(0.16f, 0.36f, 0.72f, 0.7f, 0f),
+            com.heartlinmachado.sightline.core.LookPart.INTERIOR to pbr(0.17f, 0.17f, 0.19f, 0.9f),
+            com.heartlinmachado.sightline.core.LookPart.DASHBOARD to pbr(0.26f, 0.26f, 0.28f, 0.8f),
+            com.heartlinmachado.sightline.core.LookPart.DOOR_TRIM to pbr(0.42f, 0.42f, 0.44f, 0.6f),
+            com.heartlinmachado.sightline.core.LookPart.WHEEL_RIM to pbr(0.05f, 0.05f, 0.06f, 0.3f, 0.6f),
+            com.heartlinmachado.sightline.core.LookPart.HEADLINER to pbr(0.78f, 0.77f, 0.74f, 0.9f),
+            com.heartlinmachado.sightline.core.LookPart.TYRE to pbr(0.06f, 0.06f, 0.06f, 0.95f),
             com.heartlinmachado.sightline.core.LookPart.LIGHT to mat(0.95f, 0.93f, 0.80f),
             com.heartlinmachado.sightline.core.LookPart.FRAME to trim,
-            // Pale sky-grey, as a mirror reflecting the sky would look.
-            com.heartlinmachado.sightline.core.LookPart.MIRROR_GLASS to mat(0.72f, 0.80f, 0.86f),
+            // Shiny and pale: it reflects the sky light, as a mirror would. Nobody looks through it.
+            com.heartlinmachado.sightline.core.LookPart.MIRROR_GLASS to pbr(0.72f, 0.80f, 0.86f, 0.1f, 0.8f),
         )
         // Body, cabin and bonnet: shaped in core so they hide nothing the maths doesn't (CarLookTest).
-        for (b in c.lookBoxes()) car.addChild(lookBox(b, mats.getValue(b.part)))
+        for (b in c.lookBoxes()) {
+            val m = mats.getValue(b.part)
+            car.addChild(lookBox(b, m).shade(cast = true, lit = m is com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial))
+        }
         // Pillars: the exact flat strips the visibility maths uses, so what you see is what it counts.
-        car.addChild(flatPanel(c.leftPillarQuad(), trim))
-        car.addChild(flatPanel(c.rightPillarQuad(), trim))
+        car.addChild(flatPanel(c.leftPillarQuad(), pillar).shade(cast = true, receive = false, lit = false))
+        car.addChild(flatPanel(c.rightPillarQuad(), pillar).shade(cast = true, receive = false, lit = false))
         // Rear pillars so the cabin reads as a car from outside. They sit behind the driver,
         // further round than the answers look (the maths calls that "behind you").
         val hw = c.halfWidth.toFloat()
@@ -238,14 +280,14 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         val roofBack = c.rearOfCabin
         for (x in listOf(-hw + 0.05f, hw - 0.05f)) {
             car.addChild(
-                beam(Vector3(x, belt, -roofBack.toFloat()), Vector3(x, c.roofHeight.toFloat(), -roofBack.toFloat()), 0.14f, trim),
+                beam(Vector3(x, belt, -roofBack.toFloat()), Vector3(x, c.roofHeight.toFloat(), -roofBack.toFloat()), 0.14f, trim).shade(cast = true),
             )
         }
         // Wing mirrors come from lookBoxes(): a glass face in a dark edge, inside the maths panel.
     }
 
     /** A core [LookBox] (car frame) as a scene box. Flipping z flips handedness, so the third axis is rebuilt. */
-    private fun lookBox(b: com.heartlinmachado.sightline.core.LookBox, m: UnlitMaterial): Entity {
+    private fun lookBox(b: com.heartlinmachado.sightline.core.LookBox, m: Material): Entity {
         fun axis(v: Vec3) = Vector3(v.x.toFloat(), v.y.toFloat(), (-v.z).toFloat())
         val xa = axis(b.ax)
         val ya = axis(b.ay)
@@ -255,7 +297,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     }
 
     /** A thin box covering the flat four-cornered panel [q] (car frame), [thickness] deep. */
-    private fun flatPanel(q: Quad, m: UnlitMaterial, thickness: Float = 0.015f): Entity {
+    private fun flatPanel(q: Quad, m: Material, thickness: Float = 0.015f): Entity {
         val p0 = q.p0.toScene(); val p1 = q.p1.toScene(); val p3 = q.p3.toScene(); val p2 = q.p2.toScene()
         fun sub(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
         fun len(v: Vector3) = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
@@ -273,10 +315,11 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     /** Draw the parked vehicles, hedges and walls that the maths uses to block both views. */
     fun setStreetObjects(objects: List<StreetObject>) {
         for (e in streetShown) streetRoot.removeChild(e)
+        litModels.removeAll(streetShown)
         streetShown.clear()
         for (o in objects) {
             val m = streetMats[o.type] ?: continue
-            val e = box(Vector3(o.sizeX.toFloat(), o.height.toFloat(), o.sizeZ.toFloat()), m).also {
+            val e = box(Vector3(o.sizeX.toFloat(), o.height.toFloat(), o.sizeZ.toFloat()), m).shade(cast = true).also {
                 it.place(Vec3(o.centre.x, o.height / 2, o.centre.z).toScene())
             }
             streetRoot.addChild(e)
@@ -291,16 +334,18 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
 
     /** Colours for one road user figure; the red see-through copy passes the same material for all. */
     private class FigureMats(
-        val jacket: UnlitMaterial,
-        val trousers: UnlitMaterial,
-        val skin: UnlitMaterial,
-        val helmet: UnlitMaterial,
-        val frame: UnlitMaterial,
-        val tyre: UnlitMaterial,
+        val jacket: Material,
+        val trousers: Material,
+        val skin: Material,
+        val helmet: Material,
+        val frame: Material,
+        val tyre: Material,
+        /** Lit (the person) or not (the red see-through copy). */
+        val lit: Boolean,
     )
 
     /** A capsule from [a] to [b] (figure frame), [radius] thick. */
-    private fun limb(a: Vector3, b: Vector3, radius: Float, m: UnlitMaterial): Entity {
+    private fun limb(a: Vector3, b: Vector3, radius: Float, m: Material): Entity {
         val d = Vector3(b.x - a.x, b.y - a.y, b.z - a.z)
         val len = sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
         return ModelEntity(MeshResource.createCapsule(height = len + 2 * radius, radius = radius), m).also {
@@ -308,7 +353,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         }
     }
 
-    private fun ball(at: Vector3, radius: Float, m: UnlitMaterial): Entity =
+    private fun ball(at: Vector3, radius: Float, m: Material): Entity =
         ModelEntity(MeshResource.createSphere(radius = radius), m).also { it.place(at) }
 
     /**
@@ -324,13 +369,14 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         for (shape in otherKind.figure.shapes) {
             val mat = paint.getValue(shape.paint)
             other.addChild(
+                // People never cast a shadow: a shadow showing round the pillar would give a hidden person away.
                 when (shape) {
                     is FigureShape.Rod -> limb(shape.a.toScene(), shape.b.toScene(), shape.radius.toFloat(), mat)
                     is FigureShape.Ball -> ball(shape.centre.toScene(), shape.radius.toFloat(), mat)
                     is FigureShape.Wheel -> ModelEntity(
                         MeshResource.createCylinder(radius = shape.radius.toFloat(), height = shape.thickness.toFloat()), mat,
                     ).also { it.place(shape.centre.toScene(), Quat(0f, 0f, 0.7071068f, 0.7071068f)) }
-                },
+                }.shade(cast = false, receive = m.lit, lit = m.lit),
             )
         }
     }

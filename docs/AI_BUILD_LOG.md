@@ -395,3 +395,29 @@ Not checked: the twist itself. The emulator has no way to drive two hands, so th
 Tests now: core 122, relay 10: 132, all passing (plus 10 app unit tests, run with `./gradlew :app:testDebugUnitTest`).
 
 Before merging: the two-hand twist is switched off in release builds (`BuildConfig.TWO_HAND_TWIST`, true in debug only) and taken out of the README and JUDGES.md, because it has never run on a headset. A one-hand drag is unchanged. New tests pin the distance law (full within 4 m, 1/distance beyond, never below 10%) and the turn at exactly -pi.
+
+## 2026-12-31: real light and a real sky (scenery step 1)
+
+What changed (drawing only; the maths, figures, car outline, pillars, eye position and speeds are untouched):
+- **A real sky** in the seats: a CC0 Poly Haven sky (credited in `docs/CREDITS.md`) on a 240 m dome, unlit, in place of the four flat sky walls. Core now lays out only the grass ring (`skyLook()`), and `SkyLookTest` checks the dome is far beyond every sight line and inside the grass.
+- **Lit materials**: the road, kerbs, pavements, grass, buildings, trees, car, parked vehicles, stop sign and people are physically based now, lit by one sun and by image-based light from the same sky.
+- **The sun sits where it is in the sky picture**: south-east, 47.9 degrees up, fixed to the junction. That is behind and to the right of the driver, so it is never in the windscreen or beside the left pillar.
+- **Soft shadows** from the car, the parked vehicles, the hedge or wall and the stop sign. The people, the red see-through outline, the sight line and the glow cast none, so no shadow can show where a hidden person is. The far buildings and trees cast none either, which keeps the near shadows sharper.
+- **Kept unlit on purpose**: the front pillars (the strips the maths counts, so their edge stays sharp and dark whatever the sun does), the marks and the lamps.
+- The sky picture and sky light load on a background thread after the scene appears. Loading them on the main thread at start-up had tripped Android's "not responding" check in a probe run.
+
+Checked on the emulator before relying on each API, with a debug-only probe since removed: lit materials, the sun light, dynamic shadows, image-based light from a Radiance `.hdr`, and an unlit textured dome. The SDK's ground-shadow component was dropped (both probe runs that used it froze), and its stage lighting component showed no effect.
+
+Checked by eye (first example, driver's seat paused where the pillar hides the cyclist): no shadow or light shows where the cyclist is, the pillar edge is as sharp and dark as before, and the red outline reads as before. Table view: a small soft shadow under the car, nothing else changed in size or place, and the 5.4 s and 5 cm answers are unchanged.
+
+Frame times, from the app's own frame clock over about 26 s per view, 12 s of it playing (median and 95th percentile of the gap between frames):
+
+| View | Before | After |
+|---|---|---|
+| Table | 16.67 / 16.67 ms | 16.67 / 16.67 ms |
+| Driver's seat | 16.67 / 16.67 ms | 16.67 / 16.67 ms |
+| Cyclist's seat | 16.67 / 16.67 ms | 16.67 / 16.67 ms |
+
+This clock is the app's, not the headset's renderer, so it shows the app kept its 60 frames a second but cannot show the GPU cost of the shadows. That needs a headset. No "not responding" dialog in any of the six launches.
+
+Tests now: core 124 (the sky wall test is replaced by three dome tests), relay 10, app 10, all passing.
