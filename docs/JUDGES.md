@@ -26,7 +26,6 @@ The app opens on the first example: a cyclist from your left at a crossroads, wi
 - **Driver's seat** puts you behind the wheel, paused where the pillar hides them. The panel over the dashboard says "You can see 0% of the cyclist".
 - **Cyclist's seat** shows what they could see of you.
 - Make sure sound is on and listen in the driver's seat while it plays: the cyclist's freewheel tick is heard on the left, faint at first and louder as they close in, while the pillar hides them. Sound doesn't depend on what you can see. (The emulator's audio can only be checked roughly.)
-- On a headset, put both hands down on the model at the table and twist to turn it. The emulator can't do two hands.
 - The other two examples, **Bike behind a van** and **Walker from the left**, are on the "What happened?" panel (tap **Back to my story** if the details panel is showing). All three use saved answers and work with no internet.
 
 ## 3. Lean around the pillar (about 30 seconds)
@@ -69,4 +68,4 @@ Without a connection, an edited or new story shows: "Both Seats can't reach its 
 
 ## What was tested
 
-The signed release APK built from commit 548b547, before the sound and the two-hand twist were added, was tested on the PICO Emulator: all three examples with airplane mode on (table and driver's seat), a typed story online through the table, both seats and "Change one thing", an edited story offline (the error above), spatial data allowed and not allowed, the lean with the commands above, run exactly as written, and closing and reopening the app. The sound and the twist were checked only on a debug build; the release APK will be checked again on the emulator when it is rebuilt with them. It has not been tested on a physical headset.
+The signed release APK built from commit 548b547, before the sound was added, was tested on the PICO Emulator: all three examples with airplane mode on (table and driver's seat), a typed story online through the table, both seats and "Change one thing", an edited story offline (the error above), spatial data allowed and not allowed, the lean with the commands above, run exactly as written, and closing and reopening the app. The sound was checked only on a debug build; the release APK will be checked again on the emulator when it is rebuilt with it. It has not been tested on a physical headset.
