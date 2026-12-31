@@ -601,6 +601,13 @@ fun HomeStage() {
             val anchor = Entity()
             val scene = JunctionScene(scenario.cab, scenario.other)
             anchor.addChild(scene.root)
+            if (com.heartlinmachado.sightline.BuildConfig.DEBUG) {
+                android.provider.Settings.Global.getString(context.contentResolver, "sightline_lightprobe")
+                    ?.takeIf { it.isNotBlank() && it != "0" }?.let { spec ->
+                        // Attached after launch: loading on the main thread during start-up trips the 5 s ANR limit.
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ LightingProbe.attach(context, scene, spec) }, 4000)
+                    }
+            }
             content.addEntity(anchor)
             val veilMat = com.pico.spatial.core.ecs.resource.UnlitMaterial.create(
                 com.pico.spatial.core.ecs.resource.BlendingMode.TRANSPARENT,
