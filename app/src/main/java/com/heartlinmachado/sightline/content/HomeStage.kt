@@ -432,7 +432,7 @@ fun HomeStage() {
     LaunchedEffect(replayAudio, mode, playing, soundOn, scenario.other) {
         replayAudio?.apply(replaySoundLevels(listenerFor(mode), playing, !soundOn), scenario.other)
     }
-    // Taking the headset off or pressing Home pauses the activity: pause the replay so the loops stop,
+    // Taking the headset off or the headset sleeping pauses the activity: pause the replay so the loops stop,
     // and start the frame clock again on resume so the time away is not counted.
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val restartFrameClock = remember { booleanArrayOf(false) }
@@ -565,6 +565,8 @@ fun HomeStage() {
         }.pointerInput(sceneReady) {
             // Two hands twisting the pad turn the model about the vertical. The rotate detector
             // only starts with two hands down, so it leaves one-hand drags to the detector above.
+            // Debug builds only until it has been tried on a headset.
+            if (!com.heartlinmachado.sightline.BuildConfig.TWO_HAND_TWIST) return@pointerInput
             val pad = refs.scene?.grabPad ?: return@pointerInput
             detectSpatialRotateGesture(
                 context = context,

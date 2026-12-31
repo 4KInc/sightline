@@ -21,6 +21,11 @@ class TableSpotTest {
         assertEquals(-3.5 + 2 * PI, start.copy(yaw = -3.0).turnedBy(-0.5).yaw, 1e-9)
     }
 
+    @Test fun turnToExactlyMinusPiGivesPi() {
+        assertEquals(PI, start.copy(yaw = 0.0).turnedBy(-PI).yaw, 0.0)
+        assertEquals(PI, start.copy(yaw = PI).turnedBy(0.0).yaw, 0.0)
+    }
+
     @Test fun turnKeepsPlace() {
         val t = start.turnedBy(1.0)
         assertSame(start.position, t.position)

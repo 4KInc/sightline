@@ -49,7 +49,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // The two-hand twist has never run on a headset, so it is on in debug builds only.
+            buildConfigField("boolean", "TWO_HAND_TWIST", "true")
+        }
         release {
+            buildConfigField("boolean", "TWO_HAND_TWIST", "false")
             signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = false
             proguardFiles(
