@@ -69,4 +69,4 @@ Without a connection, an edited or new story shows: "Both Seats can't reach its 
 
 ## What was tested
 
-The signed release APK was tested on the PICO Emulator: all three examples with airplane mode on (table and driver's seat), a typed story online through the table, both seats and "Change one thing", an edited story offline (the error above), spatial data allowed and not allowed, the lean with the commands above, run exactly as written, and closing and reopening the app. It has not been tested on a physical headset.
+The signed release APK built from commit 548b547, before the sound and the two-hand twist were added, was tested on the PICO Emulator: all three examples with airplane mode on (table and driver's seat), a typed story online through the table, both seats and "Change one thing", an edited story offline (the error above), spatial data allowed and not allowed, the lean with the commands above, run exactly as written, and closing and reopening the app. The sound and the twist were checked only on a debug build; the release APK will be checked again on the emulator when it is rebuilt with them. It has not been tested on a physical headset.
