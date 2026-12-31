@@ -8,6 +8,9 @@ Every sound and model in the app, and where it came from.
 |---|---|---|
 | `app/src/main/res/raw/seat_change.wav` | Made from scratch by `scripts/make_sounds.py` (filtered noise), no samples | CC0 1.0, dedicated by this project |
 | `app/src/main/res/raw/reveal.wav` | Made from scratch by `scripts/make_sounds.py` (two sine tones), no samples | CC0 1.0, dedicated by this project |
+| `app/src/main/res/raw/freewheel.wav` | Made from scratch by `scripts/make_sounds.py` (filtered noise clicks), no samples | CC0 1.0, dedicated by this project |
+| `app/src/main/res/raw/footsteps.wav` | Made from scratch by `scripts/make_sounds.py` (low sine thuds and filtered noise), no samples | CC0 1.0, dedicated by this project |
+| `app/src/main/res/raw/engine.wav` | Made from scratch by `scripts/make_sounds.py` (sine hum and harmonics), no samples | CC0 1.0, dedicated by this project |
 
 ## Models
 

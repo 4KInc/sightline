@@ -27,7 +27,7 @@ From story to answer: you tell the story → Claude fills in the form → code b
 - Open the app: the first example says *"The left windscreen pillar hid the cyclist from you for 5.4 s."* Tap **Driver's seat**: the replay pauses with the cyclist behind the pillar, and the dashboard panel says *"You can see 0% of the cyclist"*.
 - Lean 5 cm on the emulator (`pico-cli camera move --text "move right 5 centimeters"`): the panel changes to *"They appeared after you leaned 5 cm."* Lean on to 19 cm and the whole cyclist is clear of the pillar ([steps](docs/JUDGES.md#3-lean-around-the-pillar-about-30-seconds)).
 - The three examples land three different answers and work with no internet: the left pillar (5.4 s), a parked van that hid each of you from the other (1.4 s), and a walker who was in view the whole time (5.7 of 5.7 s).
-- `./gradlew :core:test :relay:test`: **127 tests, 0 failed** (core 117, relay 10). They include the line-of-sight model, the lean search, the story form, and a check from seven eye positions that the dashboard panel never covers the road or a person.
+- `./gradlew :core:test :relay:test`: **132 tests, 0 failed** (core 122, relay 10). They include the line-of-sight model, the lean search, the story form, and a check from seven eye positions that the dashboard panel never covers the road or a person.
 - The story reader was scored on 27 hand-written stories whose expected answers were written before any model saw them: **25 of 27** fully right, **27 of 27** on the scene itself ([how it was scored](docs/EVAL.md)).
 
 ## The problem
@@ -79,14 +79,14 @@ It never says who was at fault.
 
 **What "visible" means.** The app aims at fixed points on the drawn figure: 12 on a cyclist (front and rear wheel, knee, pedal foot, hips, mid-torso, shoulders, both hands, both forearms, helmet) and 8 on a walker (both shins, hips, mid-torso, shoulders, both hands, head). Under a quarter of them in view counts as hidden, and a person only counts as visible when some of their head, shoulders or body is in view. The figure's shape is defined once in `core/` and the app draws exactly that, so every point is on something you can see (`FiguresTest`).
 
-**Sound.** A soft sound when you change seats and when the person comes into view, with a mute button. Both sounds were made from scratch for this project ([credits](docs/CREDITS.md)).
+**Sound.** A soft sound when you change seats and when the person comes into view, with a mute button. In the seats you also hear the replay. The cyclist's freewheel tick or the walker's footsteps come from where they really are, a little quieter inside the car, and in their seat you hear the car's engine. It is quiet at the table, when paused, after the replay ends, and when muted. Loudness falls as 1/distance from your eye (full within 4 m, never below 10%). Sound travels around the windscreen pillar, so you can hear them while the pillar hides them, and the sound never shows what is visible: it is worked out from the seat, play state and mute only. The sounds were made from scratch for this project ([credits](docs/CREDITS.md)).
 
 ## What is real, and what is not
 
-- **Real:** the story reader, the relay (hosted on Cloud Run), voice input, the table placement from the room scan, the line-of-sight model, the lean, both seats and "Change one thing" all run in the app. The signed release APK was tested on the official PICO Emulator, including all three examples with airplane mode on, a typed story online, spatial data allowed and refused, and the lean.
+- **Real:** the story reader, the relay (hosted on Cloud Run), voice input, the table placement from the room scan, the line-of-sight model, the lean, both seats and "Change one thing" all run in the app. The signed release APK built from commit 548b547, before the sound was added, was tested on the official PICO Emulator, including all three examples with airplane mode on, a typed story online, spatial data allowed and refused, and the lean. The sound was checked only on a debug build; the release APK will be checked again when it is rebuilt with them.
 - **Estimated:** the car's shape (pillar position and width, eye height) is an estimate for a generic family car, not a measurement of any real model. The suggested lean is a figure from that model, not a measurement of a real car.
 - **An illustration, not a record:** the replay is built from a description. It is not a record of what happened or of who was at fault. "Change one thing" shows the same estimated scene with one difference; it is not a prediction of what would really have happened.
-- **Not yet tried on a physical headset:** real leaning, the live microphone (voice was checked with a recorded clip fed in place of the microphone) and placement on a real table. In the emulator's bedroom scene the tables are smaller than 45 cm and 4 to 5 m away, so the app correctly floats the junction there; a test build that allowed the bed as a surface put the model on the bed.
+- **Not yet tried on a physical headset:** real leaning, the live microphone (voice was checked with a recorded clip fed in place of the microphone), and placement on a real table. A two-hand twist to turn the model is in the code but switched off in release builds, because the emulator can't make two hands and it has never been tried on a headset. Positional sound was checked only roughly on the emulator. In the driver's seat the cyclist from the left measured about 10.6 dB louder in the left ear, which does not prove 3D placement. In the emulator's bedroom scene the tables are smaller than 45 cm and 4 to 5 m away, so the app correctly floats the junction there; a test build that allowed the bed as a surface put the model on the bed.
 - **AI's role is limited.** Claude fills in the form. It never decides who could see whom, the answer, the timings or the lean. Same form, same answer, every time.
 
 ## Try it (judges)
@@ -131,7 +131,8 @@ Needs Java 17 or later (for example `JAVA_HOME=/opt/homebrew/opt/openjdk@21`) an
 
 | Task | Command |
 |---|---|
-| All tests (127) | `./gradlew :core:test :relay:test` |
+| All tests (132) | `./gradlew :core:test :relay:test` |
+| App unit tests (5, the table turn) | `./gradlew :app:testDebugUnitTest` |
 | Run the relay locally | `./gradlew :relay:run` after `ant auth login`, or with `ANTHROPIC_API_KEY` set. Defaults to `127.0.0.1:8787`; the emulator reaches it at `10.0.2.2`. Optional: `SIGHTLINE_RELAY_TOKEN`, `HOST`, `PORT` |
 | Score the story reader | `./gradlew :relay:eval` runs the 27 stories (one follow-up allowed); results go to `local/eval/` |
 | Deploy the relay | `relay/deploy.sh PROJECT_ID` builds it and deploys it to Cloud Run (one instance at most), reading the API key and relay token from Secret Manager (`sightline-anthropic-key`, `sightline-relay-token`) |
@@ -140,7 +141,7 @@ Needs Java 17 or later (for example `JAVA_HOME=/opt/homebrew/opt/openjdk@21`) an
 
 Point a build at a relay with `sightline.relayUrl` and `sightline.relayToken` in `local.properties` (never committed). The token ships inside the app, so it only keeps out casual traffic; what bounds the cost is the relay's cap of 300 stories a day and 6 a minute per caller (`SIGHTLINE_DAILY_CAP`, `SIGHTLINE_PER_MINUTE`). Over a cap, the relay answers 429 with a plain message.
 
-Debug builds only: `adb shell settings put global sightline_debug STORY:0` sends an example story, `sightline_debug VOICE` reads a recorded clip from `/data/local/tmp/story.pcm` in place of the microphone, `sightline_lean 0.07,0,0` shifts only the computed head position, `sightline_reach 8` widens the table search, and `sightline_fade_ms` slows the seat fade.
+Debug builds only: `adb shell settings put global sightline_debug STORY:0` sends an example story, `sightline_debug VOICE` reads a recorded clip from `/data/local/tmp/story.pcm` in place of the microphone, `sightline_lean 0.07,0,0` shifts only the computed head position, `sightline_reach 8` widens the table search, and `sightline_fade_ms` slows the seat fade, and `adb shell settings put global sightline_ctl 7:DRIVER` (the number before the colon just has to change each time) presses a button while the app runs: `TABLE`, `DRIVER` or `OTHER` for the seat, `PLAY`, `PAUSE`, `SOUND_ON` or `SOUND_OFF`.
 
 ## How it was built with AI
 

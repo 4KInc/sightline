@@ -23,7 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heartlinmachado.sightline.core.FormField
 import com.heartlinmachado.sightline.core.Frame
+import com.heartlinmachado.sightline.core.Listener
 import com.heartlinmachado.sightline.core.RoadUserKind
+import com.heartlinmachado.sightline.core.replaySoundLevels
 import com.heartlinmachado.sightline.core.Replay
 import com.heartlinmachado.sightline.core.Scenario
 import com.heartlinmachado.sightline.core.Vec3
@@ -60,6 +62,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
+import com.pico.spatial.ui.foundation.gesture.detectSpatialRotateGesture
+import com.pico.spatial.ui.foundation.geometry.RotationAxis3D
+import kotlin.math.abs
 
 private const val SPATIAL_DATA = "com.picovr.permission.SPATIAL_DATA"
 private val PANEL_AT_TABLE = Vector3(0.45f, 1.52f, -1.35f)
@@ -93,6 +98,12 @@ private class SceneRefs {
     var story: Entity? = null
 }
 
+
+private fun listenerFor(mode: ViewMode): Listener = when (mode) {
+    ViewMode.TABLE -> Listener.TABLE
+    ViewMode.DRIVER -> Listener.DRIVER
+    ViewMode.OTHER -> Listener.OTHER
+}
 
 @Composable
 fun HomeStage() {
@@ -212,7 +223,9 @@ fun HomeStage() {
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val sounds = remember { Sounds(ctx) }
-    DisposableEffect(sounds) { onDispose { sounds.release() } }
+    // The looping replay sounds on the car and the figures, made once the scene exists.
+    var replayAudio by remember { mutableStateOf<ReplayAudio?>(null) }
+    DisposableEffect(sounds) { onDispose { sounds.release(); replayAudio?.release() } }
     var soundOn by remember { mutableStateOf(sounds.on) }
     // The chime plays once, when a lean first shows them.
     LaunchedEffect(revealedCm) { if (revealedCm != null) sounds.reveal() }
@@ -384,7 +397,62 @@ fun HomeStage() {
         }
     }
 
+    // Debug only, for the sound checks: press the seat, Play, Pause or Sound buttons while running.
+    // adb shell settings put global sightline_ctl 7:DRIVER (the number just has to change each time;
+    // commands TABLE, DRIVER, OTHER, PLAY, PAUSE, SOUND_ON, SOUND_OFF).
+    LaunchedEffect(Unit) {
+        if (!com.heartlinmachado.sightline.BuildConfig.DEBUG) return@LaunchedEffect
+        var lastCtl = android.provider.Settings.Global.getString(context.contentResolver, "sightline_ctl")
+        while (isActive) {
+            kotlinx.coroutines.delay(200)
+            val v = android.provider.Settings.Global.getString(context.contentResolver, "sightline_ctl")
+            if (v == null || v == lastCtl) continue
+            lastCtl = v
+            val cmd = v.substringAfter(':')
+            when (cmd) {
+                "PLAY" -> {
+                    replayNow?.let { r -> if (t >= r.frames.last().t) t = 0.0 }
+                    playing = true; reveal.reset(); revealedCm = null
+                }
+                "PAUSE" -> playing = false
+                "SOUND_ON", "SOUND_OFF" -> { soundOn = cmd == "SOUND_ON"; sounds.on = soundOn }
+                else -> ViewMode.values().firstOrNull { it.name == cmd }?.let { enter(it) }
+            }
+            android.util.Log.i("SightlineAudio", "ctl $cmd")
+        }
+    }
+
     LaunchedEffect(scenario.other) { refs.scene?.kind = scenario.other }
+    LaunchedEffect(sceneReady) {
+        val scene = refs.scene
+        if (sceneReady && scene != null && replayAudio == null) replayAudio = ReplayAudio(ctx, scene)
+    }
+    // Only when the seat, play state, mute or road user changes, never per frame, and never from
+    // what is visible.
+    LaunchedEffect(replayAudio, mode, playing, soundOn, scenario.other) {
+        replayAudio?.apply(replaySoundLevels(listenerFor(mode), playing, !soundOn), scenario.other)
+    }
+    // Taking the headset off or the headset sleeping pauses the activity: pause the replay so the loops stop,
+    // and start the frame clock again on resume so the time away is not counted.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val restartFrameClock = remember { booleanArrayOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    playing = false
+                    android.util.Log.i("SightlineLife", "paused, replay paused at t=${"%.2f".format(t)}")
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    restartFrameClock[0] = true
+                    android.util.Log.i("SightlineLife", "resumed at t=${"%.2f".format(t)} playing=$playing")
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(scenario.streetObjects, sceneReady) { refs.scene?.setStreetObjects(scenario.streetObjects) }
     LaunchedEffect(scenario.carStop, sceneReady) {
         refs.scene?.driverStop = com.heartlinmachado.sightline.core.FourWayStop.driverHasStopLine(scenario.carStop)
@@ -398,6 +466,7 @@ fun HomeStage() {
         var last = 0L
         while (isActive) {
             withFrameNanos { now ->
+                if (restartFrameClock[0]) { restartFrameClock[0] = false; last = 0L }
                 val dt = if (last == 0L) 0.0 else (now - last) / 1e9
                 if (com.heartlinmachado.sightline.BuildConfig.DEBUG && last != 0L && !switching) {
                     frameGaps.getOrPut(mode) { com.heartlinmachado.sightline.core.FrameGaps() }.addNanos(now - last)
@@ -424,6 +493,16 @@ fun HomeStage() {
                 val highlight = mode == ViewMode.DRIVER && !playing && momentVerdict?.kind == VerdictKind.IN_VIEW && i == hiddenIdx
                 val look = if (closeup && mode == ViewMode.TABLE) applyCloseup(scene, f) { headInAnchor() }
                 else applyView(scene, r.scenario, f, mode, seat, spot, highlight) { headInAnchor() }
+                // Distance for the replay sounds, from the eye of whoever's seat this is (life size in
+                // the seats, so core metres are scene metres). The table is silent, so it's skipped.
+                if (mode != ViewMode.TABLE) {
+                    val ear = if (mode == ViewMode.DRIVER) f.driverEye
+                    else f.other.toWorld(Vec3(0.0, r.scenario.other.eyeHeight, 0.0))
+                    replayAudio?.setDistances(
+                        (ear - f.other.position).length.toFloat(),
+                        (ear - f.car.position).length.toFloat(),
+                    )
+                }
                 liveSees = look.seen
                 liveCause = look.hiddenBy
                 liveRecognises = look.recognisable
@@ -456,6 +535,7 @@ fun HomeStage() {
         return Vector3(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z)
     }
     var dragStartPos by remember { mutableStateOf<Vector3?>(null) }
+    var twistTotal by remember { mutableDoubleStateOf(0.0) }
     SpatialView(
         modifier = Modifier.pointerInput(sceneReady) {
             val pad = refs.scene?.grabPad ?: return@pointerInput
@@ -480,6 +560,40 @@ fun HomeStage() {
                     val onSurface = spot.onSurface
                     val p = spot.position
                     spot = spot.copy(position = Vector3(p.x + d.x, if (onSurface) p.y else p.y + d.y, p.z + d.z))
+                },
+            )
+        }.pointerInput(sceneReady) {
+            // Two hands twisting the pad turn the model about the vertical. The rotate detector
+            // only starts with two hands down, so it leaves one-hand drags to the detector above.
+            // Debug builds only until it has been tried on a headset.
+            if (!com.heartlinmachado.sightline.BuildConfig.TWO_HAND_TWIST) return@pointerInput
+            val pad = refs.scene?.grabPad ?: return@pointerInput
+            detectSpatialRotateGesture(
+                context = context,
+                targetedToEntity = TargetEntity.hit(pad),
+                constraintsRotationAxis = RotationAxis3D.Y,
+                onRotateStart = {
+                    android.util.Log.i("SightlineTable", "twist start mode=$mode yaw=${spot.yaw}")
+                    twistTotal = 0.0
+                },
+                onRotateEnd = {
+                    android.util.Log.i("SightlineTable", "twist end total=$twistTotal yaw=${spot.yaw}")
+                    if (abs(twistTotal) > Math.toRadians(2.0)) spot = spot.turnSettled()
+                    twistTotal = 0.0
+                },
+                onRotateCancel = { twistTotal = 0.0 },
+                onRotate = { v ->
+                    if (mode != ViewMode.TABLE) {
+                        android.util.Log.i("SightlineTable", "twist ignored mode=$mode")
+                        return@detectSpatialRotateGesture
+                    }
+                    // This update's turn about the vertical, read from the quaternion so its sign is right.
+                    val q = v.rotation.toQuaternion()
+                    var d = 2 * kotlin.math.atan2(q.y.toDouble(), q.w.toDouble())
+                    if (d > Math.PI) d -= 2 * Math.PI else if (d < -Math.PI) d += 2 * Math.PI
+                    android.util.Log.d("SightlineTable", "twist step deg=${v.rotation.degree} d=$d")
+                    twistTotal += d
+                    spot = spot.turnedBy(d)
                 },
             )
         },

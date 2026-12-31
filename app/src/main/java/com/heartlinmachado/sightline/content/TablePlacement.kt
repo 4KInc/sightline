@@ -8,6 +8,7 @@ import com.pico.spatial.sense.plane.PlaneAnchor
 import com.pico.spatial.sense.plane.PlaneOrientation
 import com.pico.spatial.sense.plane.PlaneTrackingManager
 import kotlinx.coroutines.delay
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -106,6 +107,16 @@ private fun pickSpot(planes: List<PlaneAnchor>, toLocal: (Vector3) -> Vector3, h
     Log.i(TAG, "picked $src at ${best.local} ${best.w}x${best.d} dist=${best.dist}")
     return TableSpot(Vector3(best.local.x, best.local.y + 0.005f, best.local.z), yaw, scale, src, onSurface = true)
 }
+
+/** Turns the model by [dYaw] radians about the vertical, wrapped into (-pi, pi]. It stays where it is. */
+fun TableSpot.turnedBy(dYaw: Double): TableSpot {
+    var y = (yaw + dYaw) % (2 * PI)
+    if (y <= -PI) y += 2 * PI else if (y > PI) y -= 2 * PI
+    return copy(yaw = y)
+}
+
+/** A finished twist counts as the user placing the model. */
+fun TableSpot.turnSettled(): TableSpot = copy(source = TableSpot.Source.MOVED)
 
 /** True when a drag has moved far enough to count as a move rather than a tap. */
 fun movedEnough(a: Vector3, b: Vector3) = abs(a.x - b.x) + abs(a.y - b.y) + abs(a.z - b.z) > 0.01f
