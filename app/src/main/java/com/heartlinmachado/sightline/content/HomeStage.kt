@@ -62,6 +62,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
+import com.pico.spatial.ui.foundation.gesture.detectSpatialRotateGesture
+import com.pico.spatial.ui.foundation.geometry.RotationAxis3D
+import kotlin.math.abs
 
 private const val SPATIAL_DATA = "com.picovr.permission.SPATIAL_DATA"
 private val PANEL_AT_TABLE = Vector3(0.45f, 1.52f, -1.35f)
@@ -510,6 +513,7 @@ fun HomeStage() {
         return Vector3(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z)
     }
     var dragStartPos by remember { mutableStateOf<Vector3?>(null) }
+    var twistTotal by remember { mutableDoubleStateOf(0.0) }
     SpatialView(
         modifier = Modifier.pointerInput(sceneReady) {
             val pad = refs.scene?.grabPad ?: return@pointerInput
@@ -534,6 +538,38 @@ fun HomeStage() {
                     val onSurface = spot.onSurface
                     val p = spot.position
                     spot = spot.copy(position = Vector3(p.x + d.x, if (onSurface) p.y else p.y + d.y, p.z + d.z))
+                },
+            )
+        }.pointerInput(sceneReady) {
+            // Two hands twisting the pad turn the model about the vertical. The rotate detector
+            // only starts with two hands down, so it leaves one-hand drags to the detector above.
+            val pad = refs.scene?.grabPad ?: return@pointerInput
+            detectSpatialRotateGesture(
+                context = context,
+                targetedToEntity = TargetEntity.hit(pad),
+                constraintsRotationAxis = RotationAxis3D.Y,
+                onRotateStart = {
+                    android.util.Log.i("SightlineTable", "twist start mode=$mode yaw=${spot.yaw}")
+                    twistTotal = 0.0
+                },
+                onRotateEnd = {
+                    android.util.Log.i("SightlineTable", "twist end total=$twistTotal yaw=${spot.yaw}")
+                    if (abs(twistTotal) > Math.toRadians(2.0)) spot = spot.turnSettled()
+                    twistTotal = 0.0
+                },
+                onRotateCancel = { twistTotal = 0.0 },
+                onRotate = { v ->
+                    if (mode != ViewMode.TABLE) {
+                        android.util.Log.i("SightlineTable", "twist ignored mode=$mode")
+                        return@detectSpatialRotateGesture
+                    }
+                    // This update's turn about the vertical, read from the quaternion so its sign is right.
+                    val q = v.rotation.toQuaternion()
+                    var d = 2 * kotlin.math.atan2(q.y.toDouble(), q.w.toDouble())
+                    if (d > Math.PI) d -= 2 * Math.PI else if (d < -Math.PI) d += 2 * Math.PI
+                    android.util.Log.d("SightlineTable", "twist step deg=${v.rotation.degree} d=$d")
+                    twistTotal += d
+                    spot = spot.turnedBy(d)
                 },
             )
         },
