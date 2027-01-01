@@ -445,3 +445,14 @@ Tests now: core 127, relay 10, app 10, all passing.
 Checked by eye: the driver's-seat view at the paused moment (pillar, red outline, road ahead) is as before apart from the road surface, the cyclist's-seat road shows the asphalt's cracks, and the table model is textured at its small size without shimmering in the still. App frame clock unchanged (16.67 ms), no "not responding" dialog.
 
 Tests: core 127, relay 10, app 10, all passing (no maths changed).
+
+## 2026-12-31: parked vehicles and the hedge (scenery step 4)
+
+- Parked vans and cars now have windows, wheels, lights, bumpers and door lines; the hedge is leafy green. All of it is laid out in core (`StreetObjectLook.kt`), not the app.
+- The rule: the first piece drawn is the maths box itself, solid, and every detail is a panel at most 4 mm outside it. So the drawing covers everything the maths says the object hides (no gap through a window, over a bonnet or underneath), and hides next to nothing more.
+- New `StreetObjectLookTest` checks both directions: every piece stays within 4 mm of the maths box, and for vans, cars and the hedge in both orientations it tries eyes all round at driver and cyclist height (over 10,000 lines the maths says are blocked) and finds every one also passes through a drawn piece.
+- No models downloaded; the hedge reuses the grass picture at half size. With the grass's surface-detail map the hedge's upright sides came out nearly black on the emulator, so the hedge has none.
+
+Checked on the emulator: van example from the driver's seat (van with a window, wheel and light, cyclist hidden behind it as the panel says), van from the cyclist's seat, the made-up hedge and parked-car stories from the driver's seat and on the table. No "not responding" dialog.
+
+Tests: core 132 (5 new), relay 10, app 10, all passing. No maths changed.

@@ -7,7 +7,7 @@ import kotlin.math.sin
 /** What a drawn piece of the car is, so the app can colour it. */
 enum class LookPart {
     BODY, INTERIOR, DASHBOARD, DOOR_TRIM, WHEEL_RIM, HEADLINER, TYRE, LIGHT, FRAME, MIRROR_GLASS,
-    SEAM, BUMPER, PLATE, TAIL_LIGHT, GRILLE, SEAT, SCREEN, HUB,
+    SEAM, BUMPER, PLATE, TAIL_LIGHT, GRILLE, SEAT, SCREEN, HUB, HEDGE,
 }
 
 /**

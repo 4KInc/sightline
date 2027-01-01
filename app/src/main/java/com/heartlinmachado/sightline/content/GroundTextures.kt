@@ -35,10 +35,13 @@ object GroundTextures {
      * Roughness stays a single value: with Poly Haven's roughness maps the emulator drew the road
      * like a mirror.
      */
-    enum class Surface(val tileM: Float, val color: String, val normal: String, val tint: Color4, val roughness: Float) {
+    enum class Surface(val tileM: Float, val color: String, val normal: String?, val tint: Color4, val roughness: Float) {
         ASPHALT(3.0f, "tex/asphalt_color.jpg", "tex/asphalt_normal.jpg", Color4(1f, 1f, 1f, 1f), 0.92f),
         PAVEMENT(1.8f, "tex/pavement_color.jpg", "tex/pavement_normal.jpg", Color4(0.85f, 0.95f, 1f, 1f), 0.9f),
         GRASS(2.0f, "tex/grass_color.jpg", "tex/grass_normal.jpg", Color4(0.3f, 0.95f, 0.5f, 1f), 1f),
+        /** The hedge: the grass picture at a smaller size reads as leaves. No surface-detail map: on the
+         *  upright sides it turned the hedge almost black. */
+        HEDGE(1.0f, "tex/grass_color.jpg", null, Color4(0.3f, 0.85f, 0.35f, 1f), 1f),
     }
 
     /**
@@ -93,7 +96,7 @@ object GroundTextures {
     fun load(materials: Map<Surface, List<PhysicallyBasedMaterial>>) {
         val main = Handler(Looper.getMainLooper())
         Thread({
-            val loaded = Surface.entries.associateWith { s -> get(s.color) to get(s.normal) }
+            val loaded = Surface.entries.associateWith { s -> get(s.color) to s.normal?.let { get(it) } }
             main.post {
                 for ((s, mats) in materials) {
                     val (color, normal) = loaded.getValue(s)

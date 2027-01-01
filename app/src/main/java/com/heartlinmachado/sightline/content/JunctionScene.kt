@@ -133,6 +133,9 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         StreetObjectType.HEDGE_OR_WALL to pbr(0.22f, 0.45f, 0.20f, 1f),
     )
     private val streetShown = mutableListOf<Entity>()
+    /** Colours for the car's pieces, reused for the details on parked vehicles. */
+    private lateinit var lookMats: Map<com.heartlinmachado.sightline.core.LookPart, Material>
+    private val hedgeMat = pbr(0.22f, 0.45f, 0.20f, 1f)
 
     /** A soft yellow glow around the other road user, for the moment they first come into view. */
     private val halo = ModelEntity(
@@ -221,6 +224,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
                 ASPHALT to listOf(asphalt),
                 GroundTextures.Surface.PAVEMENT to listOf(kerbTop, pavement),
                 GroundTextures.Surface.GRASS to listOf(grass),
+                GroundTextures.Surface.HEDGE to listOf(hedgeMat),
             ),
         )
         val streetMats = mapOf(
@@ -296,6 +300,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             com.heartlinmachado.sightline.core.LookPart.SCREEN to pbr(0.02f, 0.02f, 0.03f, 0.15f, 0.2f),
             com.heartlinmachado.sightline.core.LookPart.HUB to pbr(0.70f, 0.72f, 0.75f, 0.3f, 0.9f),
         )
+        lookMats = mats
         // Body, cabin and bonnet: shaped in core so they hide nothing the maths doesn't (CarLookTest).
         for (b in c.lookBoxes()) {
             val m = mats.getValue(b.part)
@@ -357,12 +362,24 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         litModels.removeAll(streetShown)
         streetShown.clear()
         for (o in objects) {
-            val m = streetMats[o.type] ?: continue
-            val e = box(Vector3(o.sizeX.toFloat(), o.height.toFloat(), o.sizeZ.toFloat()), m).shade(cast = true).also {
-                it.place(Vec3(o.centre.x, o.height / 2, o.centre.z).toScene())
+            val bodyMat = streetMats[o.type] ?: continue
+            // The maths box drawn solid, with thin details on its faces (StreetObjectLookTest checks
+            // the drawing covers all the maths hides and next to nothing more).
+            for (b in o.lookBoxes()) {
+                val e = when (b.part) {
+                    com.heartlinmachado.sightline.core.LookPart.HEDGE -> {
+                        val at = b.centre.toScene()
+                        val size = Vector3((b.half.x * 2).toFloat(), (b.half.y * 2).toFloat(), (b.half.z * 2).toFloat())
+                        ModelEntity(GroundTextures.tiledBox(size, at, GroundTextures.Surface.HEDGE.tileM), hedgeMat).also { it.place(at) }
+                    }
+                    com.heartlinmachado.sightline.core.LookPart.BODY -> lookBox(b, bodyMat)
+                    else -> lookBox(b, lookMats.getValue(b.part))
+                }
+                val lit = b.part != com.heartlinmachado.sightline.core.LookPart.LIGHT && b.part != com.heartlinmachado.sightline.core.LookPart.TAIL_LIGHT
+                e.shade(cast = b.part == com.heartlinmachado.sightline.core.LookPart.BODY || b.part == com.heartlinmachado.sightline.core.LookPart.HEDGE, lit = lit)
+                streetRoot.addChild(e)
+                streetShown += e
             }
-            streetRoot.addChild(e)
-            streetShown += e
         }
     }
 

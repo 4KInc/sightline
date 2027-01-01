@@ -30,7 +30,7 @@ The originals (1K JPEGs) are not in the repo or the app. The app's copies were m
 |---|---|---|
 | `app/src/main/assets/tex/asphalt_color.jpg`, `asphalt_normal.jpg` (the road) | "Asphalt 02" by Rob Tuytel, [Poly Haven](https://polyhaven.com/a/asphalt_02) | CC0 1.0 |
 | `app/src/main/assets/tex/pavement_color.jpg`, `pavement_normal.jpg` (pavements and kerbs) | "Concrete Pavement" by Charlotte Baglioni, [Poly Haven](https://polyhaven.com/a/concrete_pavement) | CC0 1.0 |
-| `app/src/main/assets/tex/grass_color.jpg`, `grass_normal.jpg` (grass) | "Leafy Grass" by Charlotte Baglioni, [Poly Haven](https://polyhaven.com/a/leafy_grass) | CC0 1.0 |
+| `app/src/main/assets/tex/grass_color.jpg`, `grass_normal.jpg` (grass; the colour map is also used, smaller, for the hedge) | "Leafy Grass" by Charlotte Baglioni, [Poly Haven](https://polyhaven.com/a/leafy_grass) | CC0 1.0 |
 
 ## Research
 
