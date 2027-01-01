@@ -465,3 +465,12 @@ Tests: core 132 (5 new), relay 10, app 10, all passing. No maths changed.
 - No models downloaded.
 
 Tests: core 134 (2 new), relay 10, app 10, all passing. No maths changed.
+
+## 2027-01-01: merge, release 1.1, and a launch freeze
+
+- `feat/graphics` merged into main. Version raised to 1.1 (code 2). README screenshots retaken with the new scene; README now describes the scene, its checks, and the CC0 sky and textures.
+- **Bug found in release testing:** on a fresh install the app showed "Both Seats isn't responding". The system report named the cause: the main thread spent about 6 seconds building the scene, so when the spatial data prompt took focus the app could not answer within 5 seconds. Timing each part showed the road and street taking 3.3 s, the car 1.6 s and the people 0.9 s, at about 14 ms for each shape the SDK builds. The build before the graphics work was already at about 5.4 s; the graphics made it worse.
+- **Fix:** each distinct shape is now built once and shared (`Meshes.kt`, keyed by exact size, so nothing changes shape): 128 tree crowns and trunks became 2 shapes, and the four copies of each figure share theirs. The textured ground pieces are merged into one mesh per part, like the far buildings. Scene build: 5.9 s to about 1.8 s; the longest stall at launch went from about 365 skipped frames to about 100.
+- **Release test, commit 33a88ac, fresh install, spatial data refused:** all three examples, both seats, play, mute, "Lean 5 cm", "Wait 1 s", close and reopen. No "not responding" warning, no crash, and no new system report. Not repeated this time: a typed story through the relay, and airplane mode.
+
+Tests: core 134, relay 10, app 10, all passing. No maths changed.
