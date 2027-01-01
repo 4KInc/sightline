@@ -456,3 +456,12 @@ Tests: core 127, relay 10, app 10, all passing (no maths changed).
 Checked on the emulator: van example from the driver's seat (van with a window, wheel and light, cyclist hidden behind it as the panel says), van from the cyclist's seat, the made-up hedge and parked-car stories from the driver's seat and on the table. No "not responding" dialog.
 
 Tests: core 132 (5 new), relay 10, app 10, all passing. No maths changed.
+
+## 2026-12-31: far buildings and trees (scenery step 5)
+
+- The far buildings now have a roof edge, rows of windows on every side and a door in the middle of each side. The trees have three overlapping round crowns on a round trunk instead of a block. It's all laid out in core (`buildingLook` in `StreetLook.kt`).
+- They stay where they were, over 160 m from the junction along both axes combined, far past any sight line. Every window, door and roof edge stands at most 0.25 m out from its wall. The existing `StreetLookTest` rule (nothing taller than 0.3 m within that distance) still covers them. Two new tests check that each detail sits on a building and that each crown is over its trunk.
+- The hundreds of far boxes that share a colour (walls, windows, doors, roof edges, far road lines) are merged into one mesh per colour, so they cost a few draws, not hundreds. The frame clock stayed at 16.67 ms in the driver's and cyclist's seats on the emulator.
+- No models downloaded.
+
+Tests: core 134 (2 new), relay 10, app 10, all passing. No maths changed.

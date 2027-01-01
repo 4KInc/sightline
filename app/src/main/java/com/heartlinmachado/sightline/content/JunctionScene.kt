@@ -235,6 +235,10 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             com.heartlinmachado.sightline.core.StreetPart.GRASS to grass,
             com.heartlinmachado.sightline.core.StreetPart.BUILDING to pbr(0.80f, 0.76f, 0.70f, 0.85f),
             com.heartlinmachado.sightline.core.StreetPart.BUILDING_ALT to pbr(0.66f, 0.60f, 0.56f, 0.85f),
+            // Window glass: dark and a little shiny, so it catches the sky.
+            com.heartlinmachado.sightline.core.StreetPart.WINDOW to pbr(0.16f, 0.20f, 0.25f, 0.2f, 0.4f),
+            com.heartlinmachado.sightline.core.StreetPart.DOOR to pbr(0.24f, 0.17f, 0.12f, 0.8f),
+            com.heartlinmachado.sightline.core.StreetPart.ROOF to pbr(0.30f, 0.30f, 0.31f, 0.9f),
             com.heartlinmachado.sightline.core.StreetPart.TRUNK to pbr(0.36f, 0.26f, 0.18f, 0.95f),
             com.heartlinmachado.sightline.core.StreetPart.CANOPY to pbr(0.20f, 0.40f, 0.20f, 0.9f),
         )
@@ -244,16 +248,31 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             com.heartlinmachado.sightline.core.StreetPart.BUILDING, com.heartlinmachado.sightline.core.StreetPart.BUILDING_ALT,
             com.heartlinmachado.sightline.core.StreetPart.TRUNK, com.heartlinmachado.sightline.core.StreetPart.CANOPY,
         )
+        // Far pieces with a plain colour (buildings, their windows, doors and roof edges, far road
+        // lines) are merged into one mesh per material, so the hundreds of windows cost a few draws.
+        val merged = LinkedHashMap<com.heartlinmachado.sightline.core.StreetPart, MutableList<Pair<Vector3, Vector3>>>()
         for (b in com.heartlinmachado.sightline.core.streetLook() + com.heartlinmachado.sightline.core.skyLook()) {
             val size = Vector3((b.x1 - b.x0).toFloat(), (b.y1 - b.y0).toFloat(), (b.z1 - b.z0).toFloat())
             val at = Vec3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2).toScene()
             val m = streetMats.getValue(b.part)
             val surface = textured[b.part]
-            val e = if (surface != null && m is com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial) {
-                ModelEntity(GroundTextures.tiledBox(size, at, surface.tileM), m).shade(cast = false)
-            } else box(size, m).shade(cast = b.part in standing && !b.far)
-            e.place(at)
+            // Tree crowns are drawn round, filling their box; trunks as round posts.
+            val round = when (b.part) {
+                com.heartlinmachado.sightline.core.StreetPart.CANOPY -> MeshResource.createSphere(0.5f)
+                com.heartlinmachado.sightline.core.StreetPart.TRUNK -> MeshResource.createCylinder(radius = 0.5f, height = 1f)
+                else -> null
+            }
+            val e = when {
+                surface != null && m is com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial ->
+                    ModelEntity(GroundTextures.tiledBox(size, at, surface.tileM), m).shade(cast = false).also { it.place(at) }
+                round != null -> ModelEntity(round, m).shade(cast = b.part in standing && !b.far).also { it.place(at, scale = size) }
+                b.far -> { merged.getOrPut(b.part) { mutableListOf() } += size to at; continue }
+                else -> box(size, m).shade(cast = b.part in standing).also { it.place(at) }
+            }
             (if (b.far) farRoot else root).addChild(e)
+        }
+        for ((part, boxes) in merged) {
+            farRoot.addChild(ModelEntity(GroundTextures.mergedBoxes(boxes), streetMats.getValue(part)).shade(cast = false))
         }
         root.addChild(farRoot)
         // A stop line and sign only on the driver's own approach, and only when the story had one.

@@ -50,43 +50,80 @@ object GroundTextures {
      */
     fun tiledBox(size: Vector3, centre: Vector3, tileM: Float): MeshResource {
         val h = Vector3(size.x / 2, size.y / 2, size.z / 2)
-        // Each face: its normal, and two axes along it whose cross product is the normal, so the
-        // corners below run counter-clockwise seen from outside.
-        val faces = listOf(
-            Triple(Vector3(1f, 0f, 0f), Vector3(0f, 0f, -1f), Vector3(0f, 1f, 0f)),
-            Triple(Vector3(-1f, 0f, 0f), Vector3(0f, 0f, 1f), Vector3(0f, 1f, 0f)),
-            Triple(Vector3(0f, 1f, 0f), Vector3(1f, 0f, 0f), Vector3(0f, 0f, -1f)),
-            Triple(Vector3(0f, -1f, 0f), Vector3(1f, 0f, 0f), Vector3(0f, 0f, 1f)),
-            Triple(Vector3(0f, 0f, 1f), Vector3(1f, 0f, 0f), Vector3(0f, 1f, 0f)),
-            Triple(Vector3(0f, 0f, -1f), Vector3(-1f, 0f, 0f), Vector3(0f, 1f, 0f)),
-        )
-        val pos = ArrayList<Vector3>(24)
-        val nor = ArrayList<Vector3>(24)
-        val tan = ArrayList<Vector4>(24)
-        val uv = ArrayList<Vector2>(24)
-        val idx = ArrayList<Int>(36)
-        fun dot(a: Vector3, b: Vector3) = a.x * b.x + a.y * b.y + a.z * b.z
-        for ((n, a, b) in faces) {
-            val base = pos.size
-            for ((sa, sb) in listOf(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f)) {
-                // Corner = n*h + a*h*sa + b*h*sb, taking the half size along each axis.
-                fun along(v: Vector3) = kotlin.math.abs(v.x) * h.x + kotlin.math.abs(v.y) * h.y + kotlin.math.abs(v.z) * h.z
-                val p = Vector3(
-                    n.x * along(n) + a.x * along(a) * sa + b.x * along(b) * sb,
-                    n.y * along(n) + a.y * along(a) * sa + b.y * along(b) * sb,
-                    n.z * along(n) + a.z * along(a) * sa + b.z * along(b) * sb,
-                )
-                val world = Vector3(p.x + centre.x, p.y + centre.y, p.z + centre.z)
-                pos += p
-                nor += n
-                tan += Vector4(a.x, a.y, a.z, 1f)
-                uv += Vector2(dot(world, a) / tileM, dot(world, b) / tileM)
-            }
-            idx += listOf(base, base + 1, base + 2, base, base + 2, base + 3)
-        }
-        val model = MeshModel(pos, idx, nor, tan, uv, uv, pos.map { Color4(1f, 1f, 1f, 1f) })
+        val m = Builder()
+        m.box(h, Vector3(0f, 0f, 0f), centre, tileM)
         // BoundingBox takes a centre and a half size.
-        return MeshResource.createWithMeshModel(model, BoundingBox(Vector3(0f, 0f, 0f), h), "tiled")
+        return m.build(BoundingBox(Vector3(0f, 0f, 0f), h), "tiled")
+    }
+
+    /**
+     * Many boxes (size, centre in the scene frame) as one mesh, for far scenery that shares one
+     * material: hundreds of windows cost one draw instead of hundreds. Place the entity at the origin.
+     */
+    fun mergedBoxes(boxes: List<Pair<Vector3, Vector3>>): MeshResource {
+        val m = Builder()
+        var lo = Vector3(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+        var hi = Vector3(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        for ((size, c) in boxes) {
+            val h = Vector3(size.x / 2, size.y / 2, size.z / 2)
+            m.box(h, c, c, 1f)
+            lo = Vector3(minOf(lo.x, c.x - h.x), minOf(lo.y, c.y - h.y), minOf(lo.z, c.z - h.z))
+            hi = Vector3(maxOf(hi.x, c.x + h.x), maxOf(hi.y, c.y + h.y), maxOf(hi.z, c.z + h.z))
+        }
+        val centre = Vector3((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2)
+        val half = Vector3((hi.x - lo.x) / 2, (hi.y - lo.y) / 2, (hi.z - lo.z) / 2)
+        return m.build(BoundingBox(centre, half), "merged")
+    }
+
+    private class Builder {
+        val pos = ArrayList<Vector3>()
+        val nor = ArrayList<Vector3>()
+        val tan = ArrayList<Vector4>()
+        val uv = ArrayList<Vector2>()
+        val idx = ArrayList<Int>()
+
+        /** A box of half size [h] with its vertices around [offset]; texture coordinates are from [world] (its scene centre) in [tileM] metres. */
+        fun box(h: Vector3, offset: Vector3, world: Vector3, tileM: Float) {
+            // Each face: its normal, and two axes along it whose cross product is the normal, so the
+            // corners below run counter-clockwise seen from outside.
+            for ((n, a, b) in FACES) {
+                val base = pos.size
+                for ((sa, sb) in CORNERS) {
+                    // Corner = n*h + a*h*sa + b*h*sb, taking the half size along each axis.
+                    fun along(v: Vector3) = kotlin.math.abs(v.x) * h.x + kotlin.math.abs(v.y) * h.y + kotlin.math.abs(v.z) * h.z
+                    val p = Vector3(
+                        n.x * along(n) + a.x * along(a) * sa + b.x * along(b) * sb,
+                        n.y * along(n) + a.y * along(a) * sa + b.y * along(b) * sb,
+                        n.z * along(n) + a.z * along(a) * sa + b.z * along(b) * sb,
+                    )
+                    val w = Vector3(p.x + world.x, p.y + world.y, p.z + world.z)
+                    pos += Vector3(p.x + offset.x, p.y + offset.y, p.z + offset.z)
+                    nor += n
+                    tan += Vector4(a.x, a.y, a.z, 1f)
+                    uv += Vector2(dot(w, a) / tileM, dot(w, b) / tileM)
+                }
+                idx += listOf(base, base + 1, base + 2, base, base + 2, base + 3)
+            }
+        }
+
+        fun build(bounds: BoundingBox, name: String): MeshResource {
+            val model = MeshModel(pos, idx, nor, tan, uv, uv, pos.map { Color4(1f, 1f, 1f, 1f) })
+            return MeshResource.createWithMeshModel(model, bounds, name)
+        }
+
+        private fun dot(a: Vector3, b: Vector3) = a.x * b.x + a.y * b.y + a.z * b.z
+
+        companion object {
+            val FACES = listOf(
+                Triple(Vector3(1f, 0f, 0f), Vector3(0f, 0f, -1f), Vector3(0f, 1f, 0f)),
+                Triple(Vector3(-1f, 0f, 0f), Vector3(0f, 0f, 1f), Vector3(0f, 1f, 0f)),
+                Triple(Vector3(0f, 1f, 0f), Vector3(1f, 0f, 0f), Vector3(0f, 0f, -1f)),
+                Triple(Vector3(0f, -1f, 0f), Vector3(1f, 0f, 0f), Vector3(0f, 0f, 1f)),
+                Triple(Vector3(0f, 0f, 1f), Vector3(1f, 0f, 0f), Vector3(0f, 1f, 0f)),
+                Triple(Vector3(0f, 0f, -1f), Vector3(-1f, 0f, 0f), Vector3(0f, 1f, 0f)),
+            )
+            val CORNERS = listOf(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f)
+        }
     }
 
     /**

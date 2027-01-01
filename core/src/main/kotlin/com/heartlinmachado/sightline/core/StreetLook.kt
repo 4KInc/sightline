@@ -2,7 +2,10 @@ package com.heartlinmachado.sightline.core
 
 import kotlin.math.abs
 
-enum class StreetPart { ROAD, LINE, KERB, PAVEMENT, GRASS, BUILDING, BUILDING_ALT, TRUNK, CANOPY }
+enum class StreetPart { ROAD, LINE, KERB, PAVEMENT, GRASS, BUILDING, BUILDING_ALT, ROOF, WINDOW, DOOR, TRUNK, CANOPY }
+
+/** How far a building's roof edge, windows and doors stand out from its walls. */
+const val BUILDING_DETAIL_PROUD = 0.25
 
 /** An upright box in the junction frame (x east, z north). [far] pieces are shown only in the seats. */
 data class StreetBox(
@@ -94,17 +97,58 @@ fun streetLook(): List<StreetBox> {
         for (s0 in listOf(150.0, 163.0)) {
             val hgt = heights[(i + (if (sx > 0) 1 else 0) + (if (sz > 0) 2 else 0)) % heights.size]
             val part = if (i % 2 == 0) StreetPart.BUILDING else StreetPart.BUILDING_ALT
-            quad(part, edge + 6.0, edge + 18.0, s0, s0 + 11.0, 0.0, hgt, true)
-            quad(if (part == StreetPart.BUILDING) StreetPart.BUILDING_ALT else StreetPart.BUILDING, s0, s0 + 11.0, edge + 6.0, edge + 18.0, 0.0, hgt + 3.0, true)
+            val other = if (part == StreetPart.BUILDING) StreetPart.BUILDING_ALT else StreetPart.BUILDING
+            for ((p, a0, a1, b0, b1, top) in listOf(
+                Building(part, edge + 6.0, edge + 18.0, s0, s0 + 11.0, hgt),
+                Building(other, s0, s0 + 11.0, edge + 6.0, edge + 18.0, hgt + 3.0),
+            )) {
+                val xs = listOf(sx * a0, sx * a1).sorted()
+                val zs = listOf(sz * b0, sz * b1).sorted()
+                out += buildingLook(p, xs[0], xs[1], zs[0], zs[1], top)
+            }
             i++
         }
         // A few trees out in the grass.
         for (a in listOf(90.0, 112.0, 134.0)) for (b in listOf(90.0, 112.0, 134.0)) {
             if (a == b && a == 112.0) continue
             quad(StreetPart.TRUNK, a - 0.2, a + 0.2, b - 0.2, b + 0.2, 0.0, 3.2, true)
-            quad(StreetPart.CANOPY, a - 2.2, a + 2.2, b - 2.2, b + 2.2, 2.6, 7.0, true)
+            // Three overlapping crowns (drawn round), so the tree isn't a block.
+            quad(StreetPart.CANOPY, a - 2.2, a + 2.2, b - 2.2, b + 2.2, 2.6, 6.2, true)
+            quad(StreetPart.CANOPY, a - 1.6, a + 1.0, b - 1.2, b + 1.4, 4.4, 7.4, true)
+            quad(StreetPart.CANOPY, a - 0.6, a + 1.9, b - 1.9, b + 0.5, 3.6, 6.6, true)
         }
     }
+    return out
+}
+
+private data class Building(val part: StreetPart, val a0: Double, val a1: Double, val b0: Double, val b1: Double, val top: Double)
+
+/**
+ * One far building: its walls, a roof edge, rows of windows on every side and a door in the
+ * middle of each side. Every piece stays within [BUILDING_DETAIL_PROUD] of the walls.
+ */
+fun buildingLook(part: StreetPart, x0: Double, x1: Double, z0: Double, z1: Double, top: Double): List<StreetBox> {
+    val out = mutableListOf(StreetBox(part, x0, x1, 0.0, top, z0, z1, true))
+    val r = 0.2
+    out += StreetBox(StreetPart.ROOF, x0 - r, x1 + r, top - 0.5, top + 0.2, z0 - r, z1 + r, true)
+    val d = 0.08
+    val floors = ((top - 0.8) / 3.0).toInt()
+    // Along one wall from u0 to u1: a door in the middle on the ground floor, windows above.
+    fun wall(u0: Double, u1: Double, piece: (Double, Double, Double, Double, StreetPart) -> StreetBox) {
+        val n = ((u1 - u0) / 2.8).toInt().coerceAtLeast(1)
+        val step = (u1 - u0) / n
+        val mid = n / 2
+        for (c in 0 until n) {
+            val cu = u0 + step * (c + 0.5)
+            if (c == mid) out += piece(cu - 0.6, cu + 0.6, 0.0, 2.3, StreetPart.DOOR)
+            else out += piece(cu - 0.7, cu + 0.7, 1.0, 2.5, StreetPart.WINDOW)
+            for (f in 1 until floors) out += piece(cu - 0.7, cu + 0.7, f * 3.0 + 0.9, f * 3.0 + 2.5, StreetPart.WINDOW)
+        }
+    }
+    wall(x0, x1) { a, b, y0, y1, p -> StreetBox(p, a, b, y0, y1, z0 - d, z0, true) }
+    wall(x0, x1) { a, b, y0, y1, p -> StreetBox(p, a, b, y0, y1, z1, z1 + d, true) }
+    wall(z0, z1) { a, b, y0, y1, p -> StreetBox(p, x0 - d, x0, y0, y1, a, b, true) }
+    wall(z0, z1) { a, b, y0, y1, p -> StreetBox(p, x1, x1 + d, y0, y1, a, b, true) }
     return out
 }
 
