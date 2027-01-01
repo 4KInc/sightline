@@ -434,3 +434,14 @@ New tests: every corner radius fits inside its piece, the detail is all there (f
 Checked by eye on the emulator: in the driver's seat, at the paused moment, the pillar, the red outline and the road ahead look as before, and the steering wheel is still visible below the new instrument hood. From the cyclist's seat the car now reads as a car: bumper, grille, plate, round wheels, shut lines. App frame clock unchanged (16.67 ms median and 95th percentile in all three views), and no "not responding" dialog.
 
 Tests now: core 127, relay 10, app 10, all passing.
+
+## 2026-12-31: road, pavement and grass textures (scenery step 3)
+
+- Three CC0 Poly Haven texture sets (credited in `docs/CREDITS.md`): asphalt for the road, concrete pavement for the pavements and kerbs, leafy grass for the grass. Colour and surface-detail (normal) maps only. The app's copies add 665 KB.
+- The SDK's texture settings can't repeat a texture across a big surface, and its ready-made boxes stretch one copy over each face. So ground pieces are now built from the SDK's custom-mesh call, with texture coordinates in scene metres: each texture repeats at its real size (3 m asphalt, 1.8 m pavement, 2 m grass) and lines up across neighbouring pieces. Shapes and sizes are exactly as before; only the texture coordinates differ.
+- Textures load on a background thread after the scene appears, like the sky. Until they arrive, or if one fails, that surface keeps its plain lit colour.
+- Two things found on the emulator and fixed. The first custom meshes vanished from some views, showing the sky dome's lower half through the road, because the SDK's bounding box takes a centre and a half size, not a minimum and maximum. And with the Poly Haven roughness maps the road looked glossy, so roughness stays a single value per surface. The grass picture has dry leaves in it and averages a tan colour, so it is tinted back towards green.
+
+Checked by eye: the driver's-seat view at the paused moment (pillar, red outline, road ahead) is as before apart from the road surface, the cyclist's-seat road shows the asphalt's cracks, and the table model is textured at its small size without shimmering in the still. App frame clock unchanged (16.67 ms), no "not responding" dialog.
+
+Tests: core 127, relay 10, app 10, all passing (no maths changed).

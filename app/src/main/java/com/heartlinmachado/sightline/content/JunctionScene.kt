@@ -198,17 +198,37 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         val arm = com.heartlinmachado.sightline.core.STREET_NEAR.toFloat()
         val w = (FourWayStop.HALF_ROAD * 2).toFloat()
         // Two crossing roads, slightly above the floor of the scene.
-        root.addChild(box(Vector3(w, 0.02f, arm * 2), asphalt).shade(cast = false).also { it.place(Vector3(0f, 0.01f, 0f)) })
-        root.addChild(box(Vector3(arm * 2, 0.02f, w), asphalt).shade(cast = false).also { it.place(Vector3(0f, 0.011f, 0f)) })
+        val ASPHALT = GroundTextures.Surface.ASPHALT
+        fun ground(size: Vector3, at: Vector3, m: com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial, surface: GroundTextures.Surface) =
+            ModelEntity(GroundTextures.tiledBox(size, at, surface.tileM), m).shade(cast = false).also { it.place(at) }
+        root.addChild(ground(Vector3(w, 0.02f, arm * 2), Vector3(0f, 0.01f, 0f), asphalt, ASPHALT))
+        root.addChild(ground(Vector3(arm * 2, 0.02f, w), Vector3(0f, 0.011f, 0f), asphalt, ASPHALT))
         val h = FourWayStop.HALF_ROAD.toFloat()
         // Lines, kerbs, pavements and grass, and in the seats the roads running on to buildings and
         // trees: laid out in core so nothing near is tall enough to block a sight line (StreetLookTest).
+        val kerbTop = pbr(0.72f, 0.72f, 0.69f, 0.85f)
+        val pavement = pbr(0.58f, 0.58f, 0.56f, 0.9f)
+        val grass = pbr(0.33f, 0.50f, 0.27f, 1f)
+        // Ground pieces get real textures, repeating at their real size.
+        val textured = mapOf(
+            com.heartlinmachado.sightline.core.StreetPart.ROAD to ASPHALT,
+            com.heartlinmachado.sightline.core.StreetPart.KERB to GroundTextures.Surface.PAVEMENT,
+            com.heartlinmachado.sightline.core.StreetPart.PAVEMENT to GroundTextures.Surface.PAVEMENT,
+            com.heartlinmachado.sightline.core.StreetPart.GRASS to GroundTextures.Surface.GRASS,
+        )
+        GroundTextures.load(
+            mapOf(
+                ASPHALT to listOf(asphalt),
+                GroundTextures.Surface.PAVEMENT to listOf(kerbTop, pavement),
+                GroundTextures.Surface.GRASS to listOf(grass),
+            ),
+        )
         val streetMats = mapOf(
             com.heartlinmachado.sightline.core.StreetPart.ROAD to asphalt,
             com.heartlinmachado.sightline.core.StreetPart.LINE to paint,
-            com.heartlinmachado.sightline.core.StreetPart.KERB to pbr(0.72f, 0.72f, 0.69f, 0.85f),
-            com.heartlinmachado.sightline.core.StreetPart.PAVEMENT to pbr(0.58f, 0.58f, 0.56f, 0.9f),
-            com.heartlinmachado.sightline.core.StreetPart.GRASS to pbr(0.33f, 0.50f, 0.27f, 1f),
+            com.heartlinmachado.sightline.core.StreetPart.KERB to kerbTop,
+            com.heartlinmachado.sightline.core.StreetPart.PAVEMENT to pavement,
+            com.heartlinmachado.sightline.core.StreetPart.GRASS to grass,
             com.heartlinmachado.sightline.core.StreetPart.BUILDING to pbr(0.80f, 0.76f, 0.70f, 0.85f),
             com.heartlinmachado.sightline.core.StreetPart.BUILDING_ALT to pbr(0.66f, 0.60f, 0.56f, 0.85f),
             com.heartlinmachado.sightline.core.StreetPart.TRUNK to pbr(0.36f, 0.26f, 0.18f, 0.95f),
@@ -221,11 +241,14 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             com.heartlinmachado.sightline.core.StreetPart.TRUNK, com.heartlinmachado.sightline.core.StreetPart.CANOPY,
         )
         for (b in com.heartlinmachado.sightline.core.streetLook() + com.heartlinmachado.sightline.core.skyLook()) {
-            val e = box(
-                Vector3((b.x1 - b.x0).toFloat(), (b.y1 - b.y0).toFloat(), (b.z1 - b.z0).toFloat()),
-                streetMats.getValue(b.part),
-            ).shade(cast = b.part in standing && !b.far)
-            e.place(Vec3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2).toScene())
+            val size = Vector3((b.x1 - b.x0).toFloat(), (b.y1 - b.y0).toFloat(), (b.z1 - b.z0).toFloat())
+            val at = Vec3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2).toScene()
+            val m = streetMats.getValue(b.part)
+            val surface = textured[b.part]
+            val e = if (surface != null && m is com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial) {
+                ModelEntity(GroundTextures.tiledBox(size, at, surface.tileM), m).shade(cast = false)
+            } else box(size, m).shade(cast = b.part in standing && !b.far)
+            e.place(at)
             (if (b.far) farRoot else root).addChild(e)
         }
         root.addChild(farRoot)
