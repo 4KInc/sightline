@@ -421,3 +421,16 @@ Frame times, from the app's own frame clock over about 26 s per view, 12 s of it
 This clock is the app's, not the headset's renderer, so it shows the app kept its 60 frames a second but cannot show the GPU cost of the shadows. That needs a headset. No "not responding" dialog in any of the six launches.
 
 Tests now: core 124 (the sky wall test is replaced by three dome tests), relay 10, app 10, all passing.
+
+## 2026-12-31: the car, inside and out (scenery step 2)
+
+The car keeps the outline the maths uses. Everything new is a piece in core's `lookBoxes()`, so `CarLookTest` fires its rays through it from six eye positions like the rest of the car:
+- **Outside:** rounded edges (the SDK's rounded box, which lies inside the sharp box the test checks, so it can only hide less), bumpers front and back, a grille, number plates, red tail lights, door and boot shut lines, bonnet shut lines 2 mm proud of a bonnet that sits 2 cm under the driver's sight line, door handles, and round tyres with silver hubs instead of square blocks.
+- **Inside, all below the window line:** front seats with backrests, a rear bench, a centre console with a gear lever, a slim instrument hood with dials behind the steering wheel, a centre screen, four air vents and a glovebox outline.
+- No glass was added anywhere, so nothing tints the driver's view.
+
+New tests: every corner radius fits inside its piece, the detail is all there (four tyres, four hubs and so on), and nothing inside the cab rises above the window line. The existing ray test passed with every new piece in place, first time.
+
+Checked by eye on the emulator: in the driver's seat, at the paused moment, the pillar, the red outline and the road ahead look as before, and the steering wheel is still visible below the new instrument hood. From the cyclist's seat the car now reads as a car: bumper, grille, plate, round wheels, shut lines. App frame clock unchanged (16.67 ms median and 95th percentile in all three views), and no "not responding" dialog.
+
+Tests now: core 127, relay 10, app 10, all passing.

@@ -264,6 +264,14 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             com.heartlinmachado.sightline.core.LookPart.FRAME to trim,
             // Shiny and pale: it reflects the sky light, as a mirror would. Nobody looks through it.
             com.heartlinmachado.sightline.core.LookPart.MIRROR_GLASS to pbr(0.72f, 0.80f, 0.86f, 0.1f, 0.8f),
+            com.heartlinmachado.sightline.core.LookPart.SEAM to pbr(0.03f, 0.03f, 0.04f, 0.6f),
+            com.heartlinmachado.sightline.core.LookPart.BUMPER to pbr(0.11f, 0.11f, 0.12f, 0.7f),
+            com.heartlinmachado.sightline.core.LookPart.PLATE to pbr(0.90f, 0.90f, 0.86f, 0.5f),
+            com.heartlinmachado.sightline.core.LookPart.TAIL_LIGHT to mat(0.72f, 0.05f, 0.06f),
+            com.heartlinmachado.sightline.core.LookPart.GRILLE to pbr(0.04f, 0.04f, 0.05f, 0.45f, 0.4f),
+            com.heartlinmachado.sightline.core.LookPart.SEAT to pbr(0.12f, 0.12f, 0.14f, 0.95f),
+            com.heartlinmachado.sightline.core.LookPart.SCREEN to pbr(0.02f, 0.02f, 0.03f, 0.15f, 0.2f),
+            com.heartlinmachado.sightline.core.LookPart.HUB to pbr(0.70f, 0.72f, 0.75f, 0.3f, 0.9f),
         )
         // Body, cabin and bonnet: shaped in core so they hide nothing the maths doesn't (CarLookTest).
         for (b in c.lookBoxes()) {
@@ -293,7 +301,15 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         val ya = axis(b.ay)
         val za = Vector3(xa.y * ya.z - xa.z * ya.y, xa.z * ya.x - xa.x * ya.z, xa.x * ya.y - xa.y * ya.x)
         val size = Vector3((b.half.x * 2).toFloat(), (b.half.y * 2).toFloat(), (b.half.z * 2).toFloat())
-        return box(size, m).also { it.place(b.centre.toScene(), quatFromBasis(xa, ya, za)) }
+        val basis = quatFromBasis(xa, ya, za)
+        if (b.part == com.heartlinmachado.sightline.core.LookPart.TYRE || b.part == com.heartlinmachado.sightline.core.LookPart.HUB) {
+            // A wheel inside its box, turning about the box's x axis (the car's width).
+            val wheel = MeshResource.createCylinder(radius = minOf(b.half.y, b.half.z).toFloat(), height = size.x)
+            return ModelEntity(wheel, m).also { it.place(b.centre.toScene(), basis * Quat(0f, 0f, 0.7071068f, 0.7071068f)) }
+        }
+        // Rounded edges stay inside the box core checks, so they can only hide less.
+        val mesh = if (b.round > 0) MeshResource.createBox(size, b.round.toFloat()) else MeshResource.createBox(size = size)
+        return ModelEntity(mesh, m).also { it.place(b.centre.toScene(), basis) }
     }
 
     /** A thin box covering the flat four-cornered panel [q] (car frame), [thickness] deep. */
