@@ -59,14 +59,16 @@ object GroundTextures {
     /**
      * Many boxes (size, centre in the scene frame) as one mesh, for far scenery that shares one
      * material: hundreds of windows cost one draw instead of hundreds. Place the entity at the origin.
+     * Texture coordinates are scene metres divided by [tileM], as in [tiledBox], so textured ground
+     * pieces can be merged too and look the same.
      */
-    fun mergedBoxes(boxes: List<Pair<Vector3, Vector3>>): MeshResource {
+    fun mergedBoxes(boxes: List<Pair<Vector3, Vector3>>, tileM: Float = 1f): MeshResource {
         val m = Builder()
         var lo = Vector3(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
         var hi = Vector3(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
         for ((size, c) in boxes) {
             val h = Vector3(size.x / 2, size.y / 2, size.z / 2)
-            m.box(h, c, c, 1f)
+            m.box(h, c, c, tileM)
             lo = Vector3(minOf(lo.x, c.x - h.x), minOf(lo.y, c.y - h.y), minOf(lo.z, c.z - h.z))
             hi = Vector3(maxOf(hi.x, c.x + h.x), maxOf(hi.y, c.y + h.y), maxOf(hi.z, c.z + h.z))
         }

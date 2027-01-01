@@ -43,7 +43,7 @@ private fun Entity.place(pos: Vector3, rot: Quat = Quat.identity(), scale: Vecto
     }
 }
 
-private fun box(size: Vector3, color: Material) = ModelEntity(MeshResource.createBox(size = size), color)
+private fun box(size: Vector3, color: Material) = ModelEntity(Meshes.box(size), color)
 
 /** A thin box from [a] to [b] (scene frame of the parent). */
 private fun beam(a: Vector3, b: Vector3, thickness: Float, color: Material): Entity =
@@ -139,7 +139,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
 
     /** A soft yellow glow around the other road user, for the moment they first come into view. */
     private val halo = ModelEntity(
-        MeshResource.createSphere(radius = 1.1f),
+        Meshes.sphere(1.1f),
         UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4(1f, 0.85f, 0.2f, 1f))
             setOpacity(0.28f)
@@ -250,6 +250,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         )
         // Far pieces with a plain colour (buildings, their windows, doors and roof edges, far road
         // lines) are merged into one mesh per material, so the hundreds of windows cost a few draws.
+        val mergedGround = LinkedHashMap<Pair<com.heartlinmachado.sightline.core.StreetPart, Boolean>, MutableList<Pair<Vector3, Vector3>>>()
         val merged = LinkedHashMap<com.heartlinmachado.sightline.core.StreetPart, MutableList<Pair<Vector3, Vector3>>>()
         for (b in com.heartlinmachado.sightline.core.streetLook() + com.heartlinmachado.sightline.core.skyLook()) {
             val size = Vector3((b.x1 - b.x0).toFloat(), (b.y1 - b.y0).toFloat(), (b.z1 - b.z0).toFloat())
@@ -258,18 +259,26 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
             val surface = textured[b.part]
             // Tree crowns are drawn round, filling their box; trunks as round posts.
             val round = when (b.part) {
-                com.heartlinmachado.sightline.core.StreetPart.CANOPY -> MeshResource.createSphere(0.5f)
-                com.heartlinmachado.sightline.core.StreetPart.TRUNK -> MeshResource.createCylinder(radius = 0.5f, height = 1f)
+                com.heartlinmachado.sightline.core.StreetPart.CANOPY -> Meshes.sphere(0.5f)
+                com.heartlinmachado.sightline.core.StreetPart.TRUNK -> Meshes.cylinder(0.5f, 1f)
                 else -> null
             }
+            if (surface != null) {
+                // Textured ground: merged into one mesh per part and per near/far, like the far buildings.
+                mergedGround.getOrPut(b.part to b.far) { mutableListOf() } += size to at
+                continue
+            }
             val e = when {
-                surface != null && m is com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial ->
-                    ModelEntity(GroundTextures.tiledBox(size, at, surface.tileM), m).shade(cast = false).also { it.place(at) }
                 round != null -> ModelEntity(round, m).shade(cast = b.part in standing && !b.far).also { it.place(at, scale = size) }
                 b.far -> { merged.getOrPut(b.part) { mutableListOf() } += size to at; continue }
                 else -> box(size, m).shade(cast = b.part in standing).also { it.place(at) }
             }
             (if (b.far) farRoot else root).addChild(e)
+        }
+        for ((key, boxes) in mergedGround) {
+            val (part, far) = key
+            val mesh = GroundTextures.mergedBoxes(boxes, textured.getValue(part).tileM)
+            (if (far) farRoot else root).addChild(ModelEntity(mesh, streetMats.getValue(part)).shade(cast = false))
         }
         for ((part, boxes) in merged) {
             farRoot.addChild(ModelEntity(GroundTextures.mergedBoxes(boxes), streetMats.getValue(part)).shade(cast = false))
@@ -284,7 +293,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         val signZ = FourWayStop.STOP_LINE_BACK.toFloat() + 0.2f
         stopMarks.addChild(box(Vector3(0.06f, 2.1f, 0.06f), kerb).shade(cast = true).also { it.place(Vector3(signX, 0.15f + 1.05f, signZ)) })
         stopMarks.addChild(
-            ModelEntity(MeshResource.createCylinder(radius = 0.3f, height = 0.03f), pbr(0.80f, 0.08f, 0.08f, 0.5f)).shade(cast = true).also {
+            ModelEntity(Meshes.cylinder(0.3f, 0.03f), pbr(0.80f, 0.08f, 0.08f, 0.5f)).shade(cast = true).also {
                 // Face the sign towards the approaching driver (scene +z).
                 it.place(Vector3(signX, 2.1f, signZ + 0.05f), Quat(0.7071068f, 0f, 0f, 0.7071068f))
             },
@@ -351,11 +360,11 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
         val basis = quatFromBasis(xa, ya, za)
         if (b.part == com.heartlinmachado.sightline.core.LookPart.TYRE || b.part == com.heartlinmachado.sightline.core.LookPart.HUB) {
             // A wheel inside its box, turning about the box's x axis (the car's width).
-            val wheel = MeshResource.createCylinder(radius = minOf(b.half.y, b.half.z).toFloat(), height = size.x)
+            val wheel = Meshes.cylinder(minOf(b.half.y, b.half.z).toFloat(), size.x)
             return ModelEntity(wheel, m).also { it.place(b.centre.toScene(), basis * Quat(0f, 0f, 0.7071068f, 0.7071068f)) }
         }
         // Rounded edges stay inside the box core checks, so they can only hide less.
-        val mesh = if (b.round > 0) MeshResource.createBox(size, b.round.toFloat()) else MeshResource.createBox(size = size)
+        val mesh = Meshes.box(size, if (b.round > 0) b.round.toFloat() else 0f)
         return ModelEntity(mesh, m).also { it.place(b.centre.toScene(), basis) }
     }
 
@@ -423,13 +432,13 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
     private fun limb(a: Vector3, b: Vector3, radius: Float, m: Material): Entity {
         val d = Vector3(b.x - a.x, b.y - a.y, b.z - a.z)
         val len = sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
-        return ModelEntity(MeshResource.createCapsule(height = len + 2 * radius, radius = radius), m).also {
+        return ModelEntity(Meshes.capsule(len + 2 * radius, radius), m).also {
             it.place(Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), quatFromUp(d))
         }
     }
 
     private fun ball(at: Vector3, radius: Float, m: Material): Entity =
-        ModelEntity(MeshResource.createSphere(radius = radius), m).also { it.place(at) }
+        ModelEntity(Meshes.sphere(radius), m).also { it.place(at) }
 
     /**
      * The cyclist or walker: exactly the pieces in core's [RoadUserKind.figure], which the
@@ -449,7 +458,7 @@ class JunctionScene(private val cab: CabGeometry, initialKind: RoadUserKind) {
                     is FigureShape.Rod -> limb(shape.a.toScene(), shape.b.toScene(), shape.radius.toFloat(), mat)
                     is FigureShape.Ball -> ball(shape.centre.toScene(), shape.radius.toFloat(), mat)
                     is FigureShape.Wheel -> ModelEntity(
-                        MeshResource.createCylinder(radius = shape.radius.toFloat(), height = shape.thickness.toFloat()), mat,
+                        Meshes.cylinder(shape.radius.toFloat(), shape.thickness.toFloat()), mat,
                     ).also { it.place(shape.centre.toScene(), Quat(0f, 0f, 0.7071068f, 0.7071068f)) }
                 }.shade(cast = false, receive = m.lit, lit = m.lit),
             )
