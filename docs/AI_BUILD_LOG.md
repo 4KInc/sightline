@@ -395,3 +395,73 @@ Not checked: the twist itself. The emulator has no way to drive two hands, so th
 Tests now: core 122, relay 10: 132, all passing (plus 10 app unit tests, run with `./gradlew :app:testDebugUnitTest`).
 
 Before merging: the two-hand twist is switched off in release builds (`BuildConfig.TWO_HAND_TWIST`, true in debug only) and taken out of the README and JUDGES.md, because it has never run on a headset. A one-hand drag is unchanged. New tests pin the distance law (full within 4 m, 1/distance beyond, never below 10%) and the turn at exactly -pi.
+
+## 2026-12-31: real light and a real sky (scenery step 1)
+
+What changed (drawing only; the maths, figures, car outline, pillars, eye position and speeds are untouched):
+- **A real sky** in the seats: a CC0 Poly Haven sky (credited in `docs/CREDITS.md`) on a 240 m dome, unlit, in place of the four flat sky walls. Core now lays out only the grass ring (`skyLook()`), and `SkyLookTest` checks the dome is far beyond every sight line and inside the grass.
+- **Lit materials**: the road, kerbs, pavements, grass, buildings, trees, car, parked vehicles, stop sign and people are physically based now, lit by one sun and by image-based light from the same sky.
+- **The sun sits where it is in the sky picture**: south-east, 47.9 degrees up, fixed to the junction. That is behind and to the right of the driver, so it is never in the windscreen or beside the left pillar.
+- **Soft shadows** from the car, the parked vehicles, the hedge or wall and the stop sign. The people, the red see-through outline, the sight line and the glow cast none, so no shadow can show where a hidden person is. The far buildings and trees cast none either, which keeps the near shadows sharper.
+- **Kept unlit on purpose**: the front pillars (the strips the maths counts, so their edge stays sharp and dark whatever the sun does), the marks and the lamps.
+- The sky picture and sky light load on a background thread after the scene appears. Loading them on the main thread at start-up had tripped Android's "not responding" check in a probe run.
+
+Checked on the emulator before relying on each API, with a debug-only probe since removed: lit materials, the sun light, dynamic shadows, image-based light from a Radiance `.hdr`, and an unlit textured dome. The SDK's ground-shadow component was dropped (both probe runs that used it froze), and its stage lighting component showed no effect.
+
+Checked by eye (first example, driver's seat paused where the pillar hides the cyclist): no shadow or light shows where the cyclist is, the pillar edge is as sharp and dark as before, and the red outline reads as before. Table view: a small soft shadow under the car, nothing else changed in size or place, and the 5.4 s and 5 cm answers are unchanged.
+
+Frame times, from the app's own frame clock over about 26 s per view, 12 s of it playing (median and 95th percentile of the gap between frames):
+
+| View | Before | After |
+|---|---|---|
+| Table | 16.67 / 16.67 ms | 16.67 / 16.67 ms |
+| Driver's seat | 16.67 / 16.67 ms | 16.67 / 16.67 ms |
+| Cyclist's seat | 16.67 / 16.67 ms | 16.67 / 16.67 ms |
+
+This clock is the app's, not the headset's renderer, so it shows the app kept its 60 frames a second but cannot show the GPU cost of the shadows. That needs a headset. No "not responding" dialog in any of the six launches.
+
+Tests now: core 124 (the sky wall test is replaced by three dome tests), relay 10, app 10, all passing.
+
+## 2026-12-31: the car, inside and out (scenery step 2)
+
+The car keeps the outline the maths uses. Everything new is a piece in core's `lookBoxes()`, so `CarLookTest` fires its rays through it from six eye positions like the rest of the car:
+- **Outside:** rounded edges (the SDK's rounded box, which lies inside the sharp box the test checks, so it can only hide less), bumpers front and back, a grille, number plates, red tail lights, door and boot shut lines, bonnet shut lines 2 mm proud of a bonnet that sits 2 cm under the driver's sight line, door handles, and round tyres with silver hubs instead of square blocks.
+- **Inside, all below the window line:** front seats with backrests, a rear bench, a centre console with a gear lever, a slim instrument hood with dials behind the steering wheel, a centre screen, four air vents and a glovebox outline.
+- No glass was added anywhere, so nothing tints the driver's view.
+
+New tests: every corner radius fits inside its piece, the detail is all there (four tyres, four hubs and so on), and nothing inside the cab rises above the window line. The existing ray test passed with every new piece in place, first time.
+
+Checked by eye on the emulator: in the driver's seat, at the paused moment, the pillar, the red outline and the road ahead look as before, and the steering wheel is still visible below the new instrument hood. From the cyclist's seat the car now reads as a car: bumper, grille, plate, round wheels, shut lines. App frame clock unchanged (16.67 ms median and 95th percentile in all three views), and no "not responding" dialog.
+
+Tests now: core 127, relay 10, app 10, all passing.
+
+## 2026-12-31: road, pavement and grass textures (scenery step 3)
+
+- Three CC0 Poly Haven texture sets (credited in `docs/CREDITS.md`): asphalt for the road, concrete pavement for the pavements and kerbs, leafy grass for the grass. Colour and surface-detail (normal) maps only. The app's copies add 665 KB.
+- The SDK's texture settings can't repeat a texture across a big surface, and its ready-made boxes stretch one copy over each face. So ground pieces are now built from the SDK's custom-mesh call, with texture coordinates in scene metres: each texture repeats at its real size (3 m asphalt, 1.8 m pavement, 2 m grass) and lines up across neighbouring pieces. Shapes and sizes are exactly as before; only the texture coordinates differ.
+- Textures load on a background thread after the scene appears, like the sky. Until they arrive, or if one fails, that surface keeps its plain lit colour.
+- Two things found on the emulator and fixed. The first custom meshes vanished from some views, showing the sky dome's lower half through the road, because the SDK's bounding box takes a centre and a half size, not a minimum and maximum. And with the Poly Haven roughness maps the road looked glossy, so roughness stays a single value per surface. The grass picture has dry leaves in it and averages a tan colour, so it is tinted back towards green.
+
+Checked by eye: the driver's-seat view at the paused moment (pillar, red outline, road ahead) is as before apart from the road surface, the cyclist's-seat road shows the asphalt's cracks, and the table model is textured at its small size without shimmering in the still. App frame clock unchanged (16.67 ms), no "not responding" dialog.
+
+Tests: core 127, relay 10, app 10, all passing (no maths changed).
+
+## 2026-12-31: parked vehicles and the hedge (scenery step 4)
+
+- Parked vans and cars now have windows, wheels, lights, bumpers and door lines; the hedge is leafy green. All of it is laid out in core (`StreetObjectLook.kt`), not the app.
+- The rule: the first piece drawn is the maths box itself, solid, and every detail is a panel at most 4 mm outside it. So the drawing covers everything the maths says the object hides (no gap through a window, over a bonnet or underneath), and hides next to nothing more.
+- New `StreetObjectLookTest` checks both directions: every piece stays within 4 mm of the maths box, and for vans, cars and the hedge in both orientations it tries eyes all round at driver and cyclist height (over 10,000 lines the maths says are blocked) and finds every one also passes through a drawn piece.
+- No models downloaded; the hedge reuses the grass picture at half size. With the grass's surface-detail map the hedge's upright sides came out nearly black on the emulator, so the hedge has none.
+
+Checked on the emulator: van example from the driver's seat (van with a window, wheel and light, cyclist hidden behind it as the panel says), van from the cyclist's seat, the made-up hedge and parked-car stories from the driver's seat and on the table. No "not responding" dialog.
+
+Tests: core 132 (5 new), relay 10, app 10, all passing. No maths changed.
+
+## 2026-12-31: far buildings and trees (scenery step 5)
+
+- The far buildings now have a roof edge, rows of windows on every side and a door in the middle of each side. The trees have three overlapping round crowns on a round trunk instead of a block. It's all laid out in core (`buildingLook` in `StreetLook.kt`).
+- They stay where they were, over 160 m from the junction along both axes combined, far past any sight line. Every window, door and roof edge stands at most 0.25 m out from its wall. The existing `StreetLookTest` rule (nothing taller than 0.3 m within that distance) still covers them. Two new tests check that each detail sits on a building and that each crown is over its trunk.
+- The hundreds of far boxes that share a colour (walls, windows, doors, roof edges, far road lines) are merged into one mesh per colour, so they cost a few draws, not hundreds. The frame clock stayed at 16.67 ms in the driver's and cyclist's seats on the emulator.
+- No models downloaded.
+
+Tests: core 134 (2 new), relay 10, app 10, all passing. No maths changed.

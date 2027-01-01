@@ -601,6 +601,8 @@ fun HomeStage() {
             val anchor = Entity()
             val scene = JunctionScene(scenario.cab, scenario.other)
             anchor.addChild(scene.root)
+            // The sky picture and sky light load off the main thread and arrive a moment later.
+            Lighting.loadSky { dome, light -> scene.applySky(dome, light) }
             content.addEntity(anchor)
             val veilMat = com.pico.spatial.core.ecs.resource.UnlitMaterial.create(
                 com.pico.spatial.core.ecs.resource.BlendingMode.TRANSPARENT,

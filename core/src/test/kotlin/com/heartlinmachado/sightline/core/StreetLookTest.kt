@@ -46,4 +46,25 @@ class StreetLookTest {
             assertTrue("$p is on the road", !onNS && !onEW)
         }
     }
+
+    @Test fun buildingDetailSitsOnAWall() {
+        val walls = pieces.filter { it.part == StreetPart.BUILDING || it.part == StreetPart.BUILDING_ALT }
+        val detail = pieces.filter { it.part in setOf(StreetPart.ROOF, StreetPart.WINDOW, StreetPart.DOOR) }
+        assertTrue("too little detail: ${detail.size}", detail.size > walls.size * 10)
+        val e = BUILDING_DETAIL_PROUD + 1e-9
+        for (p in detail) {
+            val w = walls.firstOrNull { w ->
+                p.x0 >= w.x0 - e && p.x1 <= w.x1 + e && p.z0 >= w.z0 - e && p.z1 <= w.z1 + e && p.y1 <= w.y1 + e
+            }
+            assertTrue("$p is not on any building", w != null)
+            assertTrue("$p is not far", p.far)
+        }
+    }
+
+    @Test fun treeCrownsStayOverTheirTrunk() {
+        val trunks = pieces.filter { it.part == StreetPart.TRUNK }
+        for (c in pieces.filter { it.part == StreetPart.CANOPY }) {
+            assertTrue("$c has no trunk", trunks.any { t -> t.x0 >= c.x0 && t.x1 <= c.x1 && t.z0 >= c.z0 && t.z1 <= c.z1 })
+        }
+    }
 }

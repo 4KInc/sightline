@@ -42,6 +42,29 @@ class CarLookTest {
         for (box in cab.lookBoxes()) assertTrue(box.toString(), box.half.x > 0 && box.half.y > 0 && box.half.z > 0)
     }
 
+    @Test fun roundingFitsInsideEveryPiece() {
+        for (box in cab.lookBoxes()) {
+            assertTrue(box.toString(), box.round >= 0.0)
+            assertTrue(box.toString(), box.round <= minOf(box.half.x, box.half.y, box.half.z) + 1e-9)
+        }
+    }
+
+    @Test fun theCarHasItsDetail() {
+        val parts = cab.lookBoxes().map { it.part }.toSet()
+        for (p in listOf(LookPart.SEAT, LookPart.SCREEN, LookPart.SEAM, LookPart.BUMPER, LookPart.PLATE, LookPart.TAIL_LIGHT, LookPart.GRILLE, LookPart.HUB)) {
+            assertTrue("$p missing", p in parts)
+        }
+        assertTrue(cab.lookBoxes().count { it.part == LookPart.TYRE } == 4)
+        assertTrue(cab.lookBoxes().count { it.part == LookPart.HUB } == 4)
+    }
+
+    @Test fun nothingInsideTheCabRisesAboveTheWindowLine() {
+        // Seats, console, dashboard and its dials all stay below the window line, inside the cabin.
+        for (box in cab.lookBoxes()) if (box.part in setOf(LookPart.SEAT, LookPart.SCREEN, LookPart.DASHBOARD, LookPart.DOOR_TRIM)) {
+            assertTrue(box.toString(), box.centre.y + box.half.y <= cab.beltline)
+        }
+    }
+
     @Test fun axesAreRightHanded() {
         for (box in cab.lookBoxes()) {
             val c = box.ax cross box.ay
